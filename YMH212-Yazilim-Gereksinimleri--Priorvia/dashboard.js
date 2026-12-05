@@ -139,18 +139,30 @@ function mapProject(p) {
 }
 
 /** Aktif ekibin projelerini yükler ve projeye bağlı görünümleri yeniler. */
+/* Aktif ekibin projeleri yüklendi mi? Yüklenene kadar görev formu gönderilemez
+   (proje seçim kutusu henüz dolmamış ya da önceki ekibin projelerini gösteriyor olabilir). */
+var projectsLoaded = false;
+
+function setProjectsLoaded(value) {
+  projectsLoaded = value;
+  updateTaskFormReady();
+}
+
 function loadProjects() {
   if (!currentTeam) {
     projects = [];
     refreshProjectViews();
+    setProjectsLoaded(true);
     return Promise.resolve();
   }
   var teamId = currentTeam.id;
+  setProjectsLoaded(false);
   return apiRequest('GET', '/projects/team/' + teamId)
     .then(function(list) {
       if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
       projects = list.map(mapProject);
       refreshProjectViews();
+      setProjectsLoaded(true);
       joinLiveProjects();
       return loadTasks();
     })
@@ -403,7 +415,7 @@ function onLiveTask(apiTask) {
 
 function refreshProjectViews() {
   renderProjects();
-  populateProjectDropdown('');
+  populateProjectDropdown(); /* görev formunda yapılmış seçim korunur */
   populateDashProjectFilter();
   renderTeam();
 }
@@ -685,10 +697,13 @@ function initDrawer() {
   });
 }
 
+/** Proje seçim kutusunu doldurur. selectedId verilmezse mevcut seçim korunur
+    (proje listesi canlı olaylarla yenilenirken açık formdaki seçim kaybolmasın). */
 function populateProjectDropdown(selectedId) {
   var sel = document.getElementById('fProject');
   if (!sel) return;
-  sel.innerHTML = '<option value="">— Proje Seçin —</option>';
+  if (selectedId === undefined) selectedId = sel.value;
+  sel.innerHTML = '<option value="">' + (projectsLoaded ? '— Proje Seçin —' : 'Projeler yükleniyor...') + '</option>';
   projects.forEach(function(p) {
     var opt = document.createElement('option');
     opt.value = p.id;
@@ -765,6 +780,7 @@ function openDrawer(defaultStatus) {
   var projId = document.getElementById('fProject').value || '';
   populateAssigneeSelect('', projId);
 
+  updateTaskFormReady();
   document.getElementById('taskDrawer').classList.add('open');
   document.getElementById('dbOverlay').classList.add('open');
   document.getElementById('fTitle').focus();
@@ -791,6 +807,7 @@ function openEditDrawer(id) {
   document.getElementById('fProject').disabled = true;
   populateAssigneeSelect(task.assigneeId || '', task.projectId || '');
  
+  updateTaskFormReady();
   document.getElementById('taskDrawer').classList.add('open');
   document.getElementById('dbOverlay').classList.add('open');
   document.getElementById('fTitle').focus();
@@ -808,6 +825,14 @@ function closeAllDrawers() {
   editId = null;
 }
 
+/** Görev formunun Kaydet düğmesi: projeler yüklenene ve kayıt sürerken kapalı. */
+var taskSaving = false;
+function updateTaskFormReady() {
+  var btn = document.getElementById('drawerSave');
+  if (btn) btn.disabled = !projectsLoaded || taskSaving;
+  populateProjectDropdown();
+}
+
 function clearTaskFormErrors() {
   document.getElementById('fProject').classList.remove('err');
   document.getElementById('fProjectErr').classList.remove('show');
@@ -815,6 +840,7 @@ function clearTaskFormErrors() {
 }
 
 function saveTask() {
+  if (!projectsLoaded || taskSaving) return; /* projeler yüklenmeden gönderilmez */
   var title = document.getElementById('fTitle').value.trim();
   var projectId = document.getElementById('fProject').value;
   clearTaskFormErrors();
@@ -849,8 +875,8 @@ function saveTask() {
   if (!editId) body.projectId = projectId;
 
   var isEdit = !!editId;
-  var btn = document.getElementById('drawerSave');
-  btn.disabled = true;
+  taskSaving = true;
+  updateTaskFormReady();
   apiRequest(isEdit ? 'PATCH' : 'POST', isEdit ? '/tasks/' + editId : '/tasks', body)
     .then(function(saved) {
       saveTaskProgress(saved.id, status === 'inprogress' ? progress : 0);
@@ -869,7 +895,7 @@ function saveTask() {
       closeDrawer();
     })
     .catch(function(err) { setText('taskError', err.message); })
-    .then(function() { btn.disabled = false; });
+    .then(function() { taskSaving = false; updateTaskFormReady(); });
 }
 
 /* ── ARCHIVE TASK (PM Approval) ───────────────────
