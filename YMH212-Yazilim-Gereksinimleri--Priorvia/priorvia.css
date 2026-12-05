@@ -3609,3 +3609,14 @@ body.dark-mode .db-overdue-badge {
   width: 100%;
   height: 100%;
 }
+/* ── Backend entegrasyonu: ekip seçici, form hataları, role göre görünürlük ── */
+.db-team-switch { display: flex; align-items: center; gap: 6px; }
+.db-team-switch .db-select { max-width: 200px; }
+.db-drawer-hint { font-size: 12px; color: var(--text-muted); margin: 0; }
+.db-form-error { color: #e53e3e; font-size: 13px; margin: 0 24px; white-space: pre-line; }
+.db-form-error:empty { display: none; }
+.db-role-select { padding: 4px 8px; font-size: 12px; }
+/* Role göre gizlenen düğmeler (yetki backend'de de denetlenir) */
+body:not([data-role="pm"]) .requires-pm { display: none !important; }
+body[data-role="viewer"] .requires-editor,
+body:not([data-role]) .requires-editor { display: none !important; }

@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', function() {
 /* ── STATE ────────────────────────────────────── */
 var tasks       = JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]');
 var activities  = JSON.parse(localStorage.getItem('priorvia_activity') || '[]');
-var teamMembers = JSON.parse(localStorage.getItem('priorvia_team')     || '[]');
+var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
 var projects    = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
 var archived    = JSON.parse(localStorage.getItem('priorvia_archive')  || '[]');
 var notifications = JSON.parse(localStorage.getItem('priorvia_notifs')  || '[]');
@@ -62,6 +62,113 @@ try {
   currentUser = _rawUser;
 }
 
+/* ── EKİPLER (backend) ────────────────────────── */
+var myTeams     = [];     /* GET /teams/my */
+var currentTeam = null;   /* aktif ekip */
+var currentRole = null;   /* aktif ekipteki rolüm: 'pm' | 'member' | 'viewer' */
+var TEAM_PREF_KEY = 'priorvia_team_id'; /* tercih: son seçilen ekip */
+
+function mapMember(m) {
+  return {
+    id:       m.user.id,
+    name:     m.user.name,
+    email:    m.user.email,
+    role:     ROLE_FROM_API[m.role] || 'member',
+    joinedAt: m.joinedAt,
+    phone:    '',
+    github:   ''
+  };
+}
+
+/** Ekipleri yükler ve tercih edilen (yoksa ilk) ekibi aktif yapar. */
+function loadTeams(preferredId) {
+  return apiRequest('GET', '/teams/my')
+    .then(function(teams) {
+      myTeams = teams;
+      var wanted = preferredId || localStorage.getItem(TEAM_PREF_KEY);
+      var team = teams.find(function(t){ return t.id === wanted; }) || teams[0] || null;
+      setCurrentTeam(team);
+      if (!team) openTeamDrawer(true);
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
+
+function setCurrentTeam(team) {
+  currentTeam = team;
+  if (team) localStorage.setItem(TEAM_PREF_KEY, team.id);
+  teamMembers = team ? team.members.map(mapMember) : [];
+  var me = getSessionUser();
+  var mine = me && teamMembers.find(function(m){ return m.id === me.id; });
+  currentRole = mine ? mine.role : null;
+  applyRoleVisibility();
+  renderTeamSelector();
+  updateUserInfo();
+  renderTeam();
+}
+
+/** Role göre düğmeleri gösterir/gizler (bkz. priorvia.css: .requires-pm, .requires-editor). */
+function applyRoleVisibility() {
+  if (currentRole) document.body.dataset.role = currentRole;
+  else delete document.body.dataset.role;
+}
+function isPM()       { return currentRole === 'pm'; }
+function canEdit()    { return currentRole === 'pm' || currentRole === 'member'; }
+
+function renderTeamSelector() {
+  var sel = document.getElementById('teamSelect');
+  if (!sel) return;
+  sel.innerHTML = myTeams.length
+    ? myTeams.map(function(t) {
+        return '<option value="' + escHtml(t.id) + '"' + (currentTeam && t.id === currentTeam.id ? ' selected' : '') + '>' +
+          escHtml(t.name) + '</option>';
+      }).join('')
+    : '<option value="">Ekip yok</option>';
+  sel.disabled = myTeams.length === 0;
+  setText('teamPageSub', currentTeam
+    ? '"' + currentTeam.name + '" ekibinin üyelerini yönet ve davet et'
+    : 'Henüz bir ekibe üye değilsiniz. Yeni bir ekip oluşturun.');
+}
+
+function initTeamSwitch() {
+  document.getElementById('teamSelect').addEventListener('change', function() {
+    var team = myTeams.find(function(t){ return t.id === this.value; }, this);
+    if (team) setCurrentTeam(team);
+  });
+  document.getElementById('newTeamBtn').addEventListener('click', function(){ openTeamDrawer(false); });
+  document.getElementById('teamDrawerClose').addEventListener('click', closeTeamDrawer);
+  document.getElementById('teamCancel').addEventListener('click', closeTeamDrawer);
+  document.getElementById('teamSave').addEventListener('click', saveTeam);
+}
+
+function openTeamDrawer(isFirst) {
+  setText('teamDrawerTitle', isFirst ? 'İlk ekibinizi oluşturun' : 'Yeni Ekip');
+  document.getElementById('teamNameInput').value = '';
+  setText('teamError', '');
+  document.getElementById('teamDrawer').classList.add('open');
+  document.getElementById('dbOverlay').classList.add('open');
+  document.getElementById('teamNameInput').focus();
+}
+
+function closeTeamDrawer() {
+  document.getElementById('teamDrawer').classList.remove('open');
+  document.getElementById('dbOverlay').classList.remove('open');
+}
+
+function saveTeam() {
+  var name = document.getElementById('teamNameInput').value.trim();
+  if (!name) { setText('teamError', 'Ekip adı zorunludur.'); return; }
+  var btn = document.getElementById('teamSave');
+  btn.disabled = true;
+  apiRequest('POST', '/teams', { name: name })
+    .then(function(team) {
+      closeTeamDrawer();
+      showSaveBar('"' + team.name + '" ekibi oluşturuldu.');
+      return loadTeams(team.id);
+    })
+    .catch(function(err) { setText('teamError', err.message); })
+    .then(function() { btn.disabled = false; });
+}
+
 /* ── INIT ─────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', function() {
   applyTheme();
@@ -69,6 +176,7 @@ document.addEventListener('DOMContentLoaded', function() {
   initDropdowns();
   initDrawer();
   initInviteDrawer();
+  initTeamSwitch();
   initProjectDrawer();
   initFilters();
   initNavViews();
@@ -89,6 +197,7 @@ document.addEventListener('DOMContentLoaded', function() {
     cleanOldActivities();
     renderActivity();
   }, 10 * 60 * 1000);
+  loadTeams();
 });
 
 /* ── THEME ────────────────────────────────────── */
@@ -126,7 +235,7 @@ function updateUserInfo() {
   setText('sidebarAvatar', ini);
   setText('sidebarName', displayName);
   var roleLabels = { pm:'Proje Yöneticisi', member:'Ekip Üyesi', viewer:'Görüntüleyici' };
-  setText('sidebarRole', roleLabels[profile.role] || profile.title || 'Proje Yöneticisi');
+  setText('sidebarRole', currentRole ? roleLabels[currentRole] : 'Ekip seçilmedi');
   setText('topbarAvatar', ini);
   setText('topbarName', displayName.split(' ')[0]);
 }
@@ -542,8 +651,6 @@ function initProjectDrawer() {
 }
 
 function openProjectDrawer(editProjId) {
-  /* Her açılışta taze oku — sonradan eklenen üyeler görünsün */
-  teamMembers = JSON.parse(localStorage.getItem('priorvia_team') || '[]');
   
   var isEdit = typeof editProjId === 'string';
   // ... geri kalan kod aynı kalır
@@ -636,7 +743,6 @@ function deleteProject(id) {
 }
 
 function renderProjects() {
-  teamMembers = JSON.parse(localStorage.getItem('priorvia_team') || '[]');
   projects    = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
   var list = document.getElementById('projectsList');
   if (!list) return;
@@ -1385,14 +1491,13 @@ function initInviteDrawer() {
 }
 
 function openInviteDrawer() {
-  document.getElementById('inviteName').value  = '';
+  if (!currentTeam) { openTeamDrawer(true); return; }
   document.getElementById('inviteEmail').value = '';
-  document.getElementById('invitePhone') && (document.getElementById('invitePhone').value = '');
-  document.getElementById('inviteGithub') && (document.getElementById('inviteGithub').value = '');
   document.getElementById('inviteRole').value  = 'member';
+  setText('inviteError', '');
   document.getElementById('inviteDrawer').classList.add('open');
   document.getElementById('dbOverlay').classList.add('open');
-  document.getElementById('inviteName').focus();
+  document.getElementById('inviteEmail').focus();
 }
 
 function closeInviteDrawer() {
@@ -1400,88 +1505,59 @@ function closeInviteDrawer() {
   document.getElementById('dbOverlay').classList.remove('open');
 }
 
+/* Davet: yalnızca e-posta + rol; kişi Priorvia'ya kayıtlı olmalı (yalnızca PM). */
 function saveInvite() {
-  var name   = document.getElementById('inviteName').value.trim();
-  var email  = document.getElementById('inviteEmail')  ? document.getElementById('inviteEmail').value.trim()  : '';
-  var phone  = document.getElementById('invitePhone')  ? document.getElementById('invitePhone').value.trim()  : '';
-  var github = document.getElementById('inviteGithub') ? document.getElementById('inviteGithub').value.trim() : '';
-  var role   = document.getElementById('inviteRole').value;
- 
-  if (!name) { alert('Ad Soyad zorunludur.'); return; }
- 
-  /* E-posta benzersizlik kontrolü — aynı e-posta ile ikinci kayıt engelle */
-  if (email) {
-    var emailLower = email.toLowerCase();
-    var dupEmail = teamMembers.find(function(m){
-      return m.email && m.email.toLowerCase() === emailLower;
-    });
-    if (dupEmail) {
-      alert('"' + dupEmail.name + '" adlı üye zaten bu e-posta ile kayıtlı.\nAynı e-posta ile iki farklı üye eklenemez.');
-      return;
-    }
-  }
- 
-  /* İsim benzerlik uyarısı (engel değil, sadece uyarı) */
-  var nameLower = name.toLowerCase().trim();
-  var dupName = teamMembers.find(function(m){
-    return m.name && m.name.toLowerCase().trim() === nameLower;
-  });
-  if (dupName) {
-    var msg = '"' + dupName.name + '" adında zaten bir üye var.';
-    if (!email && !dupName.email) {
-      msg += '\n\nE-posta adresi girilmediğinde bu iki kişi birbirinden ayırt edilemez. Devam etmek istiyor musunuz?';
-      if (!confirm(msg)) return;
-    } else if (!email) {
-      msg += '\n\nMevcut üyenin e-postası var ancak yeni üye için e-posta girilmedi. Karışıklığı önlemek için e-posta eklemeniz önerilir. Yine de devam etmek istiyor musunuz?';
-      if (!confirm(msg)) return;
-    }
-    /* email varsa sorun yok — ID ile ayırt edilecek */
-  }
- 
-  var member = {
-    id:       Date.now().toString(),
-    name:     name,
-    email:    email,
-    phone:    phone,
-    github:   github,
-    role:     role,
-    joinedAt: new Date().toISOString()
-  };
- 
-  teamMembers.push(member);
-  localStorage.setItem('priorvia_team', JSON.stringify(teamMembers));
-  addActivity('"' + name + '" ekibe davet edildi', 'blue');
-  addNotif('"' + name + '" ekibe katıldı', 'new');
-  renderTeam();
-  closeInviteDrawer();
-  showSaveBar('Davet gönderildi.');
+  var email = document.getElementById('inviteEmail').value.trim();
+  var role  = document.getElementById('inviteRole').value;
+  if (!email) { setText('inviteError', 'E-posta zorunludur.'); return; }
+
+  var btn = document.getElementById('inviteSave');
+  btn.disabled = true;
+  apiRequest('POST', '/teams/' + currentTeam.id + '/invite', { email: email, role: ROLE_TO_API[role] })
+    .then(function(member) {
+      addActivity('"' + member.user.name + '" ekibe davet edildi', 'blue');
+      addNotif('"' + member.user.name + '" ekibe katıldı', 'new');
+      closeInviteDrawer();
+      showSaveBar('"' + member.user.name + '" ekibe eklendi.');
+      return loadTeams(currentTeam.id);
+    })
+    .catch(function(err) {
+      setText('inviteError', err.status === 404
+        ? 'Bu e-posta ile kayıtlı bir kullanıcı yok. Kişinin önce Priorvia\'ya kaydolması gerekir.'
+        : err.message);
+    })
+    .then(function() { btn.disabled = false; });
 }
 
+/* Üyeyi ekipten çıkarır (yalnızca PM; son PM çıkarılamaz). */
 function removeMember(id) {
   var m = teamMembers.find(function(x){ return x.id === id; });
-  if (!m) return;
+  if (!m || !currentTeam) return;
   if (!confirm('"' + m.name + '" ekipten çıkarılacak. Emin misiniz?')) return;
-  teamMembers = teamMembers.filter(function(x){ return x.id !== id; });
-  localStorage.setItem('priorvia_team', JSON.stringify(teamMembers));
 
-  /* Görevlerdeki assigneeId'yi temizle — sadece bu üyeye ait olanlar */
-  var changed = false;
-  tasks = tasks.map(function(t) {
-    if (t.assigneeId && t.assigneeId === id) {
-      changed = true;
-      return Object.assign({}, t, {
-        assignee:     '',
-        assigneeId:   '',
-        assigneeEmail:''
-      });
-    }
-    return t;
-  });
-  if (changed) { persist(); render(); renderMyTasks(); }
+  apiRequest('DELETE', '/teams/' + currentTeam.id + '/members/' + id)
+    .then(function() {
+      addActivity('"' + m.name + '" ekipten çıkarıldı', 'orange');
+      showSaveBar('Üye çıkarıldı.');
+      return loadTeams(currentTeam.id);
+    })
+    .catch(function(err) { alert(err.message); });
+}
 
-  addActivity('"' + m.name + '" ekipten çıkarıldı', 'orange');
-  renderTeam();
-  showSaveBar('Üye çıkarıldı.');
+/* Üyenin rolünü değiştirir (yalnızca PM; son PM'in rolü düşürülemez). */
+function changeMemberRole(id, role) {
+  var m = teamMembers.find(function(x){ return x.id === id; });
+  if (!m || !currentTeam || m.role === role) return;
+
+  apiRequest('PATCH', '/teams/' + currentTeam.id + '/members/' + id, { role: ROLE_TO_API[role] })
+    .then(function() {
+      showSaveBar('"' + m.name + '" rolü güncellendi.');
+      return loadTeams(currentTeam.id);
+    })
+    .catch(function(err) {
+      alert(err.message);
+      renderTeam(); /* seçimi eski role geri al */
+    });
 }
 
 /* ── Proje Filtresi Doldur ────────────────────── */
@@ -1521,8 +1597,6 @@ sel.innerHTML = '<option value="">👥 Tüm Üyeler (' + uniqueCount.length + ')
 
 /* ── Ana Render Fonksiyonu ───────────────────── */
 function renderTeam() {
-  teamMembers = JSON.parse(localStorage.getItem('priorvia_team') || '[]');
-  projects    = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
   var list = document.getElementById('teamMemberList');
   if (!list) return;
 
@@ -1582,9 +1656,9 @@ if (!selProjId) {
   }
 
   /* Boş durumlar */
-  if (teamMembers.length === 0) {
+  if (!currentTeam) {
     list.innerHTML = '<p class="db-empty-sm" style="padding:24px 0">' +
-      'Henüz üye eklenmedi. "Üye Davet Et" butonunu kullanın.</p>';
+      'Henüz bir ekibe üye değilsiniz. Üst çubuktaki + düğmesiyle yeni bir ekip oluşturun.</p>';
     return;
   }
 
@@ -1632,7 +1706,7 @@ if (!selProjId) {
         }).length
       : totalTaskCount;
     var ini    = m.name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
-    var joined = new Date(m.joinedAt).toLocaleDateString('tr-TR', {
+    var joined = !m.joinedAt ? '—' : new Date(m.joinedAt).toLocaleDateString('tr-TR', {
       day:'numeric', month:'short', year:'numeric'
     });
 
@@ -1674,12 +1748,11 @@ if (!selProjId) {
           (m.email ? '<div class="db-member-email">' + escHtml(m.email) + '</div>' : '') +
         '</div>' +
       '</div></td>' +
-      '<td><span class="db-role-badge ' + (roleCls[m.role]||'db-role-member') + '">' +
-        (roleLabel[m.role]||m.role) + '</span></td>' +
+      '<td>' + roleCellHtml(m, roleLabel, roleCls) + '</td>' +
       '<td>' + taskCountHtml + '</td>' +
       '<td>' + projBadgesHtml + '</td>' +
       '<td>' + joined + '</td>' +
-      '<td><button class="db-remove-btn" onclick="removeMember(\'' + m.id + '\')" title="Üyeyi Çıkar">' +
+      '<td><button class="db-remove-btn requires-pm" onclick="removeMember(\'' + m.id + '\')" title="Üyeyi Çıkar">' +
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
           '<polyline points="3 6 5 6 21 6"/>' +
           '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
@@ -1690,6 +1763,20 @@ if (!selProjId) {
 
   html += '</tbody></table>';
   list.innerHTML = html;
+}
+
+/* PM rol seçici görür; diğerleri yalnızca rozet. */
+function roleCellHtml(m, roleLabel, roleCls) {
+  if (!isPM()) {
+    return '<span class="db-role-badge ' + (roleCls[m.role]||'db-role-member') + '">' +
+      (roleLabel[m.role]||m.role) + '</span>';
+  }
+  return '<select class="db-select db-role-select" aria-label="Rol" ' +
+    'onchange="changeMemberRole(\'' + m.id + '\', this.value)">' +
+    ['pm','member','viewer'].map(function(r) {
+      return '<option value="' + r + '"' + (r === m.role ? ' selected' : '') + '>' + roleLabel[r] + '</option>';
+    }).join('') +
+    '</select>';
 }
 
 /* ── PROFİL MODAL ─────────────────────────────── */
@@ -2105,7 +2192,7 @@ function sttExportJSON() {
     exportDate: new Date().toISOString(),
     tasks:      JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]'),
     projects:   JSON.parse(localStorage.getItem('priorvia_projects') || '[]'),
-    team:       JSON.parse(localStorage.getItem('priorvia_team')     || '[]'),
+    team:       teamMembers,
     archive:    JSON.parse(localStorage.getItem('priorvia_archive')  || '[]'),
   };
   var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
