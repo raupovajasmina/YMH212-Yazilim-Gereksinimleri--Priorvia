@@ -74,14 +74,15 @@ npx eslint "{src,test}/**/*.ts"   # yalnızca kontrol, dosya değiştirmez
 Testler geliştirme ortamına dokunmaz (`test/test-safety.ts`):
 
 - **E2E** testleri `prisma/test-e2e.db` kullanır; bu dosya her çalıştırmada migration'larla
-  sıfırdan oluşturulur. Sunucu sabit bir porta açılmaz (supertest, `listen(0)`).
+  sıfırdan oluşturulur. Sunucu sabit bir porta açılmaz: yalnızca `127.0.0.1` üzerinde rastgele
+  boş bir porta açılır (`listenLocal`, `test/e2e-helpers.ts`).
 - **Arayüz** testleri (`test/ui/*.test.mjs`) `npm run test:ui` ile çalışır: çalıştırıcı
   `prisma/test-ui.db`'yi sıfırlar, derlenmiş backend'i **4100** portunda (`UI_TEST_PORT`) başlatır,
   arayüz sayfalarını jsdom'da bu sunucuya karşı çalıştırır ve sonunda sunucuyu kapatır.
   Tek dosya için: `npm run test:ui -- tasks`.
 - Veritabanı `dev.db`'yi (veya `.env`'deki veritabanını) gösteriyorsa ya da `prisma/test-*.db`
   değilse, test portu doluysa (ör. geliştirme sunucusu açıksa) veya 4000 seçilmişse testler hiç
-  başlamaz ve nedenini yazar. Arayüz test dosyaları doğrudan `node` ile çalıştırılamaz.
+  başlamaz ve nedenini yazar. Port kontrolü hem `127.0.0.1` hem `::` üzerinde yapılır. Arayüz test dosyaları doğrudan `node` ile çalıştırılamaz.
 
 ## Proje yapısı
 
@@ -99,9 +100,11 @@ src/
 ├── auth/                   # Kayıt, giriş, JWT stratejisi, guard, @CurrentUser()
 ├── membership/             # Ekip üyeliği ve rol tabanlı yetkilendirme (MembershipService)
 ├── teams/                  # Ekip oluşturma, üye davet etme / çıkarma / rol değiştirme
-├── projects/               # Proje CRUD ve proje üyeleri
-├── tasks/                  # Görev CRUD + gerçek zamanlı olay yayını
+├── projects/               # Proje CRUD, proje üyeleri, dışa aktarma (CSV/JSON)
+├── tasks/                  # Görev CRUD, arşiv ve PM onayı + gerçek zamanlı olay yayını
 ├── stats/                  # Proje/ekip istatistikleri ve aktivite akışı
+├── notifications/          # Kişisel bildirimler ve teslim tarihi hatırlatıcısı (@nestjs/schedule)
+├── users/                  # Kendi hesabım: profil, şifre, hesap silme (/users/me)
 └── events/                 # Socket.IO gateway
 prisma/
 ├── schema.prisma           # Veri modeli
@@ -116,6 +119,7 @@ bu değerler dışındaki girdileri `400 Bad Request` ile reddeder.
 - **Görev durumu:** `TODO`, `IN_PROGRESS`, `DONE`
 - **Öncelik:** `HIGH`, `MEDIUM`, `LOW`
 - **Ekip rolü:** `PM` (Proje Yöneticisi), `MEMBER` (Ekip Üyesi), `VIEWER` (Görüntüleyici). Ekibi kuran kullanıcı `PM` olur.
+- **Bildirim türü:** `TASK_ASSIGNED`, `TASK_DUE_SOON`, `APPROVAL_REQUESTED`, `APPROVAL_APPROVED`, `APPROVAL_REJECTED`
 
 ## Veri modeli
 
@@ -241,7 +245,7 @@ const socket = io('http://localhost:4000', { auth: { token } });
 socket.emit('join:project', projectId);
 socket.on('joined', ({ projectId }) => {}); // odaya katıldı
 socket.on('join:error', ({ projectId, message }) => {}); // projenin ekibine üye değil
-socket.on('task:created', (task) => {}); // ayrıca task:updated, task:deleted
+socket.on('task:created', (task) => {}); // ayrıca task:updated (arşivleme/onay dahil, archivedAt ile), task:deleted
 socket.on('project:created', (project) => {}); // ayrıca project:updated, project:deleted ({ id, teamId })
 socket.on('member:added', ({ teamId, member }) => {}); // ayrıca member:removed ({ teamId, userId }), member:updated ({ teamId, userId, role })
 socket.on('membership:added', ({ teamId }) => {}); // bir ekibe davet edildiniz
@@ -249,4 +253,5 @@ socket.on('notification:new', (notification) => {}); // yalnızca size: kişisel
 socket.on('membership:changed', ({ teamId, role }) => {}); // rol değişti: ekibin odalarından çıkarıldınız, yeniden katılın
 socket.on('membership:removed', ({ teamId }) => {}); // ekipten çıkarıldınız
 socket.on('auth:expired', () => {}); // token süresi doldu; sunucu bağlantıyı kapatır
+// Hesap silinince sunucu kullanıcının tüm bağlantılarını kapatır.
 ```
