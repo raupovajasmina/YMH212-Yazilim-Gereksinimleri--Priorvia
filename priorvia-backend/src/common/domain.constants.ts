@@ -21,3 +21,12 @@ export const TaskPriority = {
 } as const;
 export type TaskPriority = (typeof TaskPriority)[keyof typeof TaskPriority];
 export const TASK_PRIORITIES: TaskPriority[] = Object.values(TaskPriority);
+
+/** Ekip içi roller. Ekibi kuran kullanıcı PM olur. */
+export const TeamRole = {
+  PM: 'PM', // Proje Yöneticisi
+  MEMBER: 'MEMBER', // Ekip Üyesi
+  VIEWER: 'VIEWER', // Görüntüleyici
+} as const;
+export type TeamRole = (typeof TeamRole)[keyof typeof TeamRole];
+export const TEAM_ROLES: TeamRole[] = Object.values(TeamRole);

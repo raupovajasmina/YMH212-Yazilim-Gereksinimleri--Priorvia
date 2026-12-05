@@ -4,6 +4,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TeamRole } from '../common/domain.constants';
 
 @Injectable()
 export class TeamsService {
@@ -13,7 +14,7 @@ export class TeamsService {
     const team = await this.prisma.team.create({
       data: {
         name,
-        members: { create: { userId: ownerId, role: 'OWNER' } },
+        members: { create: { userId: ownerId, role: TeamRole.PM } },
       },
       include: { members: { include: { user: true } } },
     });
@@ -48,7 +49,7 @@ export class TeamsService {
     if (existing) throw new ConflictException('Kullanici zaten takimda.');
 
     const member = await this.prisma.teamMember.create({
-      data: { userId: user.id, teamId },
+      data: { userId: user.id, teamId, role: TeamRole.MEMBER },
       include: { user: true },
     });
 
