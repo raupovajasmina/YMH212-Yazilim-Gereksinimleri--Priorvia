@@ -1,13 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Server } from 'node:http';
-import { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { io, Socket as ClientSocket } from 'socket.io-client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { listenLocal } from './e2e-helpers';
 
 interface TestUser {
   id: string;
@@ -94,9 +93,7 @@ describe('Ekip odası olayları (e2e)', () => {
       imports: [AppModule],
     }).compile();
     app = configureApp(moduleRef.createNestApplication());
-    await app.listen(0);
-    const server = app.getHttpServer() as unknown as Server;
-    baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
+    baseUrl = await listenLocal(app);
 
     [pm, member, newcomer] = await Promise.all(
       ['pm', 'member', 'newcomer'].map(register),

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { configureApp } from './../src/app.setup';
+import { listenLocal } from './e2e-helpers';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -14,7 +15,7 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = configureApp(moduleFixture.createNestApplication());
-    await app.init();
+    await listenLocal(app);
   });
 
   it('/api/health (GET)', () => {

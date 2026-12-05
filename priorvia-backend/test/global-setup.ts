@@ -6,8 +6,8 @@ import { assertSafeTestDatabase } from './test-safety';
 /**
  * Test veritabanını tüm migration'larla sıfırdan oluşturur. Veritabanı
  * dev.db'yi gösteriyorsa sıfırlamadan önce durur (bkz. test-safety.ts).
- * e2e testleri sunucuyu sabit bir porta açmaz (supertest ve listen(0)),
- * bu yüzden açık bir geliştirme sunucusuyla çakışmaz.
+ * e2e testleri sunucuyu sabit bir porta açmaz (listenLocal: 127.0.0.1 üzerinde
+ * rastgele boş port), bu yüzden açık bir geliştirme sunucusuyla çakışmaz.
  */
 export default function globalSetup(): void {
   assertSafeTestDatabase(TEST_ENV.DATABASE_URL);

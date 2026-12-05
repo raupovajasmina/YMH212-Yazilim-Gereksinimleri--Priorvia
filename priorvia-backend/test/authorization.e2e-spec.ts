@@ -1,13 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { Server } from 'node:http';
-import { AddressInfo } from 'node:net';
 import request, { Response } from 'supertest';
 import { App } from 'supertest/types';
 import { io, Socket as ClientSocket } from 'socket.io-client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { listenLocal } from './e2e-helpers';
 import { WS_UNAUTHORIZED_MESSAGE } from '../src/events/events.gateway';
 
 type Method = 'get' | 'post' | 'patch' | 'delete';
@@ -123,10 +122,7 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       imports: [AppModule],
     }).compile();
     app = configureApp(moduleRef.createNestApplication());
-    await app.listen(0);
-    const server = app.getHttpServer() as unknown as Server;
-    const { port } = server.address() as AddressInfo;
-    baseUrl = `http://localhost:${port}`;
+    baseUrl = await listenLocal(app);
 
     [pm, member, viewer, otherPm] = await Promise.all(
       ['pm', 'member', 'viewer', 'otherpm'].map(register),

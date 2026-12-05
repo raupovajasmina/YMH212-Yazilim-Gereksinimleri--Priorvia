@@ -11,6 +11,19 @@ import { configureApp } from '../src/app.setup';
 
 export type Method = 'get' | 'post' | 'patch' | 'delete';
 
+/**
+ * Test uygulamasını yalnızca 127.0.0.1 üzerinde rastgele boş bir porta açar ve
+ * adresini döndürür. Uygulama dinlemezse supertest her istekte kendisi "::"
+ * (tüm arayüzler) üzerinde bir port açar; macOS'ta aynı port numarasında
+ * 127.0.0.1'e bağlı başka bir yerel süreç varsa 127.0.0.1'e giden istek o
+ * sürece gidebilir (testler başka bir sunucuya dokunmasın diye).
+ */
+export async function listenLocal(app: INestApplication): Promise<string> {
+  await app.listen(0, '127.0.0.1');
+  const server = app.getHttpServer() as unknown as Server;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
 export interface TestUser {
   id: string;
   name: string;
@@ -26,8 +39,9 @@ export class E2eContext {
   private constructor(readonly app: INestApplication<App>) {}
 
   /**
-   * listen: true → socket testleri için rastgele boş bir porta açılır
-   * (listen(0); sabit port kullanılmaz, geliştirme sunucusuyla çakışmaz).
+   * Uygulama her zaman 127.0.0.1'de rastgele boş bir porta açılır (bkz.
+   * listenLocal; sabit port yok, geliştirme sunucusuyla çakışmaz).
+   * listen: true → socket bağlantıları (connect) da kullanılabilir.
    */
   static async create({ listen = false } = {}): Promise<E2eContext> {
     const moduleRef = await Test.createTestingModule({
@@ -37,13 +51,8 @@ export class E2eContext {
       moduleRef.createNestApplication<INestApplication<App>>(),
     );
     const ctx = new E2eContext(app);
-    if (listen) {
-      await app.listen(0);
-      const server = app.getHttpServer() as unknown as Server;
-      ctx.baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
-    } else {
-      await app.init();
-    }
+    const baseUrl = await listenLocal(app);
+    if (listen) ctx.baseUrl = baseUrl;
     return ctx;
   }
 
