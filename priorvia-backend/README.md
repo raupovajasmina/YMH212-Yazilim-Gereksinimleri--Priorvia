@@ -116,27 +116,27 @@ saklanır ve hiçbir yanıtta şifre alanı yer almaz (kullanıcılar yalnızca 
 **Yetki** sütunu, ilgili ekipte gereken rolü gösterir. Ekip üyesi olmayan kullanıcı `403 Forbidden`,
 olmayan kayıt `404 Not Found` alır.
 
-| Yöntem | Yol                                  | Açıklama                                         | Yetki        |
-| ------ | ------------------------------------ | ------------------------------------------------ | ------------ |
-| GET    | `/api/health`                        | Sağlık kontrolü                                  | Herkes       |
-| POST   | `/api/auth/register`                 | Kayıt (`name`, `email`, `password`)              | Herkes       |
-| POST   | `/api/auth/login`                    | Giriş (`email`, `password`)                      | Herkes       |
-| POST   | `/api/teams`                         | Ekip oluştur (`name`); kuran PM olur             | Giriş yapmış |
-| GET    | `/api/teams/my`                      | Kullanıcının ekipleri                            | Giriş yapmış |
-| POST   | `/api/teams/:id/invite`              | Üye davet et (`email`); MEMBER olarak eklenir    | PM           |
-| PATCH  | `/api/teams/:id/members/:userId`     | Rol değiştir (`role`: PM/MEMBER/VIEWER)          | PM           |
-| DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                              | PM           |
-| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) | PM, MEMBER   |
-| GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                 | Üye          |
-| GET    | `/api/projects/:id`                  | Proje ve görevleri                               | Üye          |
-| DELETE | `/api/projects/:id`                  | Projeyi sil                                      | PM           |
-| POST   | `/api/tasks`                         | Görev oluştur                                    | PM, MEMBER   |
-| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                               | Üye          |
-| PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                  | PM, MEMBER   |
-| DELETE | `/api/tasks/:id`                     | Görevi sil                                       | PM, MEMBER   |
-| GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                             | Üye          |
-| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                              | Üye          |
-| GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=20`)                | Üye          |
+| Yöntem | Yol                                  | Açıklama                                            | Yetki        |
+| ------ | ------------------------------------ | --------------------------------------------------- | ------------ |
+| GET    | `/api/health`                        | Sağlık kontrolü                                     | Herkes       |
+| POST   | `/api/auth/register`                 | Kayıt (`name`, `email`, `password`)                 | Herkes       |
+| POST   | `/api/auth/login`                    | Giriş (`email`, `password`)                         | Herkes       |
+| POST   | `/api/teams`                         | Ekip oluştur (`name`); kuran PM olur                | Giriş yapmış |
+| GET    | `/api/teams/my`                      | Kullanıcının ekipleri                               | Giriş yapmış |
+| POST   | `/api/teams/:id/invite`              | Üye davet et (`email`); MEMBER olarak eklenir       | PM           |
+| PATCH  | `/api/teams/:id/members/:userId`     | Rol değiştir (`role`: PM/MEMBER/VIEWER)             | PM           |
+| DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                                 | PM           |
+| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`)    | PM, MEMBER   |
+| GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                    | Üye          |
+| GET    | `/api/projects/:id`                  | Proje ve görevleri                                  | Üye          |
+| DELETE | `/api/projects/:id`                  | Projeyi sil                                         | PM           |
+| POST   | `/api/tasks`                         | Görev oluştur                                       | PM, MEMBER   |
+| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                                  | Üye          |
+| PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                     | PM, MEMBER   |
+| DELETE | `/api/tasks/:id`                     | Görevi sil                                          | PM, MEMBER   |
+| GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                                | Üye          |
+| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                                 | Üye          |
+| GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=1–100`, varsayılan 20) | Üye          |
 
 Ek kurallar:
 

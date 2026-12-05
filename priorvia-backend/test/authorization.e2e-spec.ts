@@ -219,6 +219,15 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       taskB = bodyOf<Entity>(resB).id;
     });
 
+    it('aktivite akışı limit: 1–100 arası tam sayı, geçersizse 400', async () => {
+      const url = `/stats/team/${teamA}/activity`;
+      expect((await call('get', `${url}?limit=1`, pm)).body).toHaveLength(1);
+      expect((await call('get', `${url}?limit=100`, pm)).status).toBe(200);
+      for (const bad of ['abc', '0', '-5', '101', '2.5']) {
+        expect((await call('get', `${url}?limit=${bad}`, pm)).status).toBe(400);
+      }
+    });
+
     it('VIEWER görevleri, istatistikleri ve aktivite akışını okuyabilir', async () => {
       const tasks = await call('get', `/tasks/project/${projectA}`, viewer);
       expect(tasks.status).toBe(200);

@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { StatsService } from './stats.service';
+import { ActivityQueryDto } from './dto/activity-query.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth-user';
@@ -25,13 +26,9 @@ export class StatsController {
   @Get('team/:teamId/activity')
   getActivity(
     @Param('teamId') teamId: string,
-    @Query('limit') limit: string,
+    @Query() query: ActivityQueryDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.statsService.getActivityLog(
-      teamId,
-      user.id,
-      limit ? parseInt(limit) : 20,
-    );
+    return this.statsService.getActivityLog(teamId, user.id, query.limit);
   }
 }
