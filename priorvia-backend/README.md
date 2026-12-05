@@ -132,18 +132,19 @@ erDiagram
   Team ||--o{ ActivityLog : "aktivite akışı"
   User ||--o{ Notification : "bildirimler"
   Task |o--o{ Notification : "ilgili görev"
+  User |o--o{ Task : "arşiv onayı isteyen"
 ```
 
-| Model           | Açıklama                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------- |
-| `User`          | Kullanıcı; şifre bcrypt hash'i olarak saklanır.                                                         |
-| `Team`          | Ekip. Yetkilendirmenin temel birimi.                                                                    |
-| `TeamMember`    | Kullanıcının ekipteki rolü (`PM`, `MEMBER`, `VIEWER`) ve katılım tarihi (`joinedAt`).                   |
-| `Project`       | Ekibe ait proje: ad, açıklama, renk, bitiş tarihi, bütçe.                                               |
-| `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.       |
-| `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi. |
-| `ActivityLog`   | Ekip aktivite akışı kayıtları.                                                                          |
-| `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor); okundu bilgisi ve tekrar anahtarı.  |
+| Model           | Açıklama                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `User`          | Kullanıcı; şifre bcrypt hash'i olarak saklanır.                                                                                                                                                  |
+| `Team`          | Ekip. Yetkilendirmenin temel birimi.                                                                                                                                                             |
+| `TeamMember`    | Kullanıcının ekipteki rolü (`PM`, `MEMBER`, `VIEWER`) ve katılım tarihi (`joinedAt`).                                                                                                            |
+| `Project`       | Ekibe ait proje: ad, açıklama, renk, bitiş tarihi, bütçe.                                                                                                                                        |
+| `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.                                                                                                |
+| `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi; arşiv tarihi (`archivedAt`) ve bekleyen arşiv onayı (`approvalRequested`, isteyen kişi). |
+| `ActivityLog`   | Ekip aktivite akışı kayıtları.                                                                                                                                                                   |
+| `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor, arşiv onayı istendi/onaylandı/reddedildi); okundu bilgisi ve tekrar anahtarı.                                                 |
 
 ## API uç noktaları
 
@@ -171,9 +172,14 @@ olmayan kayıt `404 Not Found` alır.
 | GET    | `/api/projects/:id/members`          | Proje üyeleri ve ekip rolleri                                                                    | Üye          |
 | DELETE | `/api/projects/:id`                  | Projeyi sil                                                                                      | PM           |
 | POST   | `/api/tasks`                         | Görev oluştur                                                                                    | PM, MEMBER   |
-| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                                                                               | Üye          |
+| GET    | `/api/tasks/project/:projectId`      | Projenin arşivlenmemiş görevleri                                                                 | Üye          |
 | PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                                                                  | PM, MEMBER   |
-| DELETE | `/api/tasks/:id`                     | Görevi sil                                                                                       | PM, MEMBER   |
+| DELETE | `/api/tasks/:id`                     | Görevi sil (arşivdeki görevi kalıcı olarak silmek yalnızca PM)                                   | PM, MEMBER   |
+| POST   | `/api/tasks/:id/approval-request`    | Tamamlanan görev için arşiv onayı iste                                                           | PM, MEMBER   |
+| POST   | `/api/tasks/:id/approve`             | Onayla: tamamlanan görevi arşive al (bekleyen istek olmadan da)                                  | PM           |
+| POST   | `/api/tasks/:id/reject`              | Bekleyen arşiv isteğini reddet                                                                   | PM           |
+| POST   | `/api/tasks/:id/restore`             | Görevi arşivden geri yükle                                                                       | PM           |
+| GET    | `/api/tasks/archive/team/:teamId`    | Ekibin arşivlenmiş görevleri (proje bilgisiyle, yeniden eskiye)                                  | Üye          |
 | GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                                                                             | Üye          |
 | GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri (toplam, durumlara göre sayılar, tamamlanma oranı, proje ve üye sayısı)      | Üye          |
 | GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=1–100`, varsayılan 20)                                              | Üye          |
@@ -197,6 +203,12 @@ Ek kurallar:
   az kalınca (tamamlanmamış, atanmış görevler; `@nestjs/schedule` ile 10 dakikada bir kontrol) oluşur.
   Aynı hatırlatma ikinci kez oluşmaz (görev + atanan kişi + teslim tarihi anahtarı). Başkasının
   bildirimi için `404` döner.
+- Arşiv ve onay: yalnızca `DONE` görev için onay istenebilir veya görev arşivlenebilir (`400`); aynı
+  görev için ikinci istek, bekleyen istek yokken reddetme, arşivdeki görevi yeniden arşivleme ve
+  arşivde olmayanı geri yükleme `409` döner. İstek ekibin PM'lerine, karar isteyen kişiye bildirilir.
+  `DONE` dışına taşınan görevin bekleyen isteği düşer. Arşivdeki görev düzenlenemez (`400`; önce geri
+  yüklenmeli). Arşivlenen görevler Kanban listesinde, istatistiklerde, proje özetlerinde ve teslim
+  tarihi hatırlatmalarında sayılmaz. Her değişiklik `task:updated` (`archivedAt` dahil) ile yayınlanır.
 - `VIEWER` okuyabilir ama görev ve proje oluşturamaz, görev güncelleyemez veya silemez.
 
 ## WebSocket

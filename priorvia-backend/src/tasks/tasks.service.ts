@@ -5,10 +5,15 @@ import { MembershipService } from '../membership/membership.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { AuthUser } from '../auth/auth-user';
 import { publicUserSelect } from '../common/public-user.select';
-import { EDITOR_ROLES, TASK_STATUS_LABELS } from '../common/domain.constants';
+import {
+  EDITOR_ROLES,
+  TASK_STATUS_LABELS,
+  TaskStatus,
+  TeamRole,
+} from '../common/domain.constants';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
-const TASK_INCLUDE = {
+export const TASK_INCLUDE = {
   assignee: { select: publicUserSelect },
   creator: { select: publicUserSelect },
 } as const;
@@ -21,7 +26,9 @@ function toDateField(value: string | null | undefined) {
 
 /**
  * Görev kuralları: okuma ekip üyelerine açık; oluşturma, güncelleme ve
- * silme yalnızca PM ve MEMBER rollerine (VIEWER yazamaz).
+ * silme yalnızca PM ve MEMBER rollerine (VIEWER yazamaz). Arşivdeki görev
+ * düzenlenemez, Kanban listesinde görünmez ve yalnızca PM tarafından kalıcı
+ * olarak silinebilir (arşiv akışı: TaskArchiveService).
  */
 @Injectable()
 export class TasksService {
@@ -66,7 +73,7 @@ export class TasksService {
     await this.membership.assertMember(userId, teamId);
 
     return this.prisma.task.findMany({
-      where: { projectId },
+      where: { projectId, archivedAt: null },
       include: TASK_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
@@ -78,8 +85,23 @@ export class TasksService {
     await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
     const before = await this.prisma.task.findUniqueOrThrow({
       where: { id },
-      select: { projectId: true, assigneeId: true },
+      select: {
+        projectId: true,
+        assigneeId: true,
+        archivedAt: true,
+        approvalRequested: true,
+      },
     });
+    if (before.archivedAt) {
+      throw new BadRequestException(
+        'Arşivdeki görev düzenlenemez; önce arşivden geri yükleyin.',
+      );
+    }
+    // Tamamlandı'dan çıkan görevin bekleyen arşiv onayı isteği düşer.
+    const dropApproval =
+      before.approvalRequested &&
+      dto.status !== undefined &&
+      dto.status !== TaskStatus.DONE;
     if (dto.assigneeId) {
       await this.assertAssigneeInProject(dto.assigneeId, before.projectId);
     }
@@ -89,6 +111,9 @@ export class TasksService {
       data: {
         ...dto,
         dueDate: toDateField(dto.dueDate),
+        ...(dropApproval
+          ? { approvalRequested: false, approvalRequestedById: null }
+          : {}),
       },
       include: TASK_INCLUDE,
     });
@@ -113,14 +138,29 @@ export class TasksService {
     return updated;
   }
 
+  /** Arşivdeki görevi silmek kalıcı silmedir ve yalnızca PM yapabilir. */
   async remove(id: string, userId: string) {
     const teamId = await this.membership.getTeamIdOfTask(id);
-    await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
+    const { archivedAt } = await this.prisma.task.findUniqueOrThrow({
+      where: { id },
+      select: { archivedAt: true },
+    });
+    await this.membership.assertRole(
+      userId,
+      teamId,
+      archivedAt ? [TeamRole.PM] : EDITOR_ROLES,
+    );
 
     const task = await this.prisma.task.delete({ where: { id } });
     this.events.emitToProject(task.projectId, 'task:deleted', { id });
 
-    await this.logActivity(`"${task.title}" görevi silindi`, userId, teamId);
+    await this.logActivity(
+      archivedAt
+        ? `"${task.title}" görevi arşivden kalıcı olarak silindi`
+        : `"${task.title}" görevi silindi`,
+      userId,
+      teamId,
+    );
 
     return { message: 'Görev silindi.' };
   }

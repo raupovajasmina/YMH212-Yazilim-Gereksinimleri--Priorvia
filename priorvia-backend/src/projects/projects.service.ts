@@ -117,7 +117,11 @@ export class ProjectsService {
       where: { teamId },
       include: {
         ...PROJECT_MEMBERS_INCLUDE,
-        tasks: { select: { id: true, status: true } },
+        // Proje kartlarındaki tamamlanma oranı: arşivlenenler sayılmaz.
+        tasks: {
+          where: { archivedAt: null },
+          select: { id: true, status: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -132,6 +136,7 @@ export class ProjectsService {
       include: {
         ...PROJECT_MEMBERS_INCLUDE,
         tasks: {
+          where: { archivedAt: null },
           include: {
             assignee: { select: publicUserSelect },
             creator: { select: publicUserSelect },

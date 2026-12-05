@@ -118,6 +118,7 @@ export class NotificationsService {
         dueDate: { gt: now, lte: new Date(now.getTime() + DAY_MS) },
         status: { not: TaskStatus.DONE },
         assigneeId: { not: null },
+        archivedAt: null,
       },
       select: { id: true, title: true, dueDate: true, assigneeId: true },
     });

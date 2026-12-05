@@ -16,19 +16,23 @@ export class StatsService {
     await this.membership.assertMember(userId, teamId);
 
     const [total, done, inProgress, todo] = await Promise.all([
-      this.prisma.task.count({ where: { projectId } }),
-      this.prisma.task.count({ where: { projectId, status: TaskStatus.DONE } }),
+      this.prisma.task.count({ where: { projectId, archivedAt: null } }),
       this.prisma.task.count({
-        where: { projectId, status: TaskStatus.IN_PROGRESS },
+        where: { projectId, archivedAt: null, status: TaskStatus.DONE },
       }),
-      this.prisma.task.count({ where: { projectId, status: TaskStatus.TODO } }),
+      this.prisma.task.count({
+        where: { projectId, archivedAt: null, status: TaskStatus.IN_PROGRESS },
+      }),
+      this.prisma.task.count({
+        where: { projectId, archivedAt: null, status: TaskStatus.TODO },
+      }),
     ]);
 
     const completionRate = total > 0 ? Math.round((done / total) * 100) : 0;
 
     const byPriority = await this.prisma.task.groupBy({
       by: ['priority'],
-      where: { projectId },
+      where: { projectId, archivedAt: null },
       _count: { priority: true },
     });
 
@@ -54,7 +58,8 @@ export class StatsService {
     });
     const projectIds = projects.map((p) => p.id);
 
-    const inTeam = { projectId: { in: projectIds } };
+    // Arşivlenen görevler istatistiklere dahil edilmez.
+    const inTeam = { projectId: { in: projectIds }, archivedAt: null };
     const [total, done, inProgress, todo] = await Promise.all([
       this.prisma.task.count({ where: inTeam }),
       this.prisma.task.count({

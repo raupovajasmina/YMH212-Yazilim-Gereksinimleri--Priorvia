@@ -47,6 +47,9 @@ export const PROJECT_COLORS = ['blue', 'green', 'orange', 'purple', 'red'];
 export const NotificationType = {
   TASK_ASSIGNED: 'TASK_ASSIGNED', // görev size atandı
   TASK_DUE_SOON: 'TASK_DUE_SOON', // teslim tarihine 24 saatten az kaldı
+  APPROVAL_REQUESTED: 'APPROVAL_REQUESTED', // (PM'e) arşiv onayı istendi
+  APPROVAL_APPROVED: 'APPROVAL_APPROVED', // (isteyene) görev arşive alındı
+  APPROVAL_REJECTED: 'APPROVAL_REJECTED', // (isteyene) arşiv isteği reddedildi
 } as const;
 export type NotificationType =
   (typeof NotificationType)[keyof typeof NotificationType];
