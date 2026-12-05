@@ -16,10 +16,11 @@ model User {
   role      String   @default("MEMBER")
   createdAt DateTime @default(now())
 
-  teamMemberships TeamMember[]
-  assignedTasks   Task[]       @relation("AssignedTo")
-  createdTasks    Task[]       @relation("CreatedBy")
-  activityLogs    ActivityLog[]
+  teamMemberships    TeamMember[]
+  projectMemberships ProjectMember[]
+  assignedTasks      Task[]          @relation("AssignedTo")
+  createdTasks       Task[]          @relation("CreatedBy")
+  activityLogs       ActivityLog[]
 }
 
 model Team {
@@ -32,10 +33,11 @@ model Team {
 }
 
 model TeamMember {
-  id     String @id @default(uuid())
-  role   String @default("MEMBER")
-  userId String
-  teamId String
+  id       String   @id @default(uuid())
+  role     String   @default("MEMBER")
+  userId   String
+  teamId   String
+  joinedAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -44,14 +46,31 @@ model TeamMember {
 }
 
 model Project {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   name        String
   description String?
   teamId      String
-  createdAt   DateTime @default(now())
+  color       String    @default("blue")
+  deadline    DateTime?
+  budget      Int       @default(0)
+  createdAt   DateTime  @default(now())
 
-  team  Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  tasks Task[]
+  team    Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+  members ProjectMember[]
+}
+
+/// Projede çalışan ekip üyeleri (ekibin alt kümesi). Erişim ekip bazlıdır;
+/// proje üyeliği görev atama ve listeleme için kullanılır.
+model ProjectMember {
+  id        String @id @default(uuid())
+  projectId String
+  userId    String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
 }
 
 model Task {

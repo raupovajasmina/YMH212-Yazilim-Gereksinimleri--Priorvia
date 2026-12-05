@@ -82,6 +82,14 @@ export class TeamsService {
       await tx.teamMember.delete({
         where: { userId_teamId: { userId, teamId } },
       });
+      // Ekipten çıkan kullanıcı ekibin projelerinden de çıkar, görevleri boşa düşer.
+      await tx.projectMember.deleteMany({
+        where: { userId, project: { teamId } },
+      });
+      await tx.task.updateMany({
+        where: { assigneeId: userId, project: { teamId } },
+        data: { assigneeId: null },
+      });
     });
 
     await this.events.leaveTeamRooms(userId, teamId, 'membership:removed', {});

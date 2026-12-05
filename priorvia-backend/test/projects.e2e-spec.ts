@@ -1,0 +1,158 @@
+import { bodyOf, E2eContext, TestUser } from './e2e-helpers';
+
+interface ProjectBody {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string;
+  budget: number;
+  deadline: string | null;
+  members: { user: { id: string } }[];
+}
+
+describe('Projeler ve proje üyeleri (e2e)', () => {
+  let ctx: E2eContext;
+  let pm: TestUser;
+  let member: TestUser;
+  let viewer: TestUser;
+  let outsider: TestUser;
+  let teamId: string;
+  let projectId: string;
+
+  beforeAll(async () => {
+    ctx = await E2eContext.create();
+    [pm, member, viewer, outsider] = await Promise.all(
+      ['pm', 'member', 'viewer', 'outsider'].map((n) => ctx.register(n)),
+    );
+    teamId = bodyOf<{ id: string }>(
+      await ctx.call('post', '/teams', pm, { name: 'Ekip' }),
+    ).id;
+    await ctx.call('post', `/teams/${teamId}/invite`, pm, {
+      email: member.email,
+    });
+    await ctx.call('post', `/teams/${teamId}/invite`, pm, {
+      email: viewer.email,
+    });
+    await ctx.call('patch', `/teams/${teamId}/members/${viewer.id}`, pm, {
+      role: 'VIEWER',
+    });
+  });
+
+  afterAll(() => ctx.close());
+
+  it('proje renk, bütçe, bitiş tarihi ve üyelerle oluşturulur', async () => {
+    const res = await ctx.call('post', '/projects', member, {
+      name: 'Web',
+      description: 'Arayüz',
+      teamId,
+      color: 'purple',
+      budget: 1500,
+      deadline: '2027-01-31',
+      memberIds: [pm.id, member.id],
+    });
+    expect(res.status).toBe(201);
+    const p = bodyOf<ProjectBody>(res);
+    expect(p).toMatchObject({ color: 'purple', budget: 1500 });
+    expect(p.deadline).toMatch(/^2027-01-31/);
+    expect(p.members.map((m) => m.user.id).sort()).toEqual(
+      [pm.id, member.id].sort(),
+    );
+    projectId = p.id;
+  });
+
+  it('geçersiz renk, negatif bütçe veya ekip dışı üye → 400', async () => {
+    for (const extra of [
+      { color: 'pink' },
+      { budget: -1 },
+      { memberIds: [outsider.id] },
+    ]) {
+      const res = await ctx.call('post', '/projects', pm, {
+        name: 'x',
+        teamId,
+        ...extra,
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('ekibin projeleri listesi üyeleri ve görev özetini içerir', async () => {
+    const res = await ctx.call('get', `/projects/team/${teamId}`, viewer);
+    expect(res.status).toBe(200);
+    const [p] = bodyOf<(ProjectBody & { tasks: unknown[] })[]>(res);
+    expect(p.id).toBe(projectId);
+    expect(p.members).toHaveLength(2);
+    expect(p.tasks).toEqual([]);
+  });
+
+  it('GET /projects/:id/members üyeleri ekip rolleriyle döndürür', async () => {
+    const res = await ctx.call('get', `/projects/${projectId}/members`, viewer);
+    expect(res.status).toBe(200);
+    const members = bodyOf<{ id: string; role: string; email: string }[]>(res);
+    expect(members).toEqual(
+      expect.arrayContaining([
+        { id: pm.id, name: 'pm', email: pm.email, role: 'PM' },
+        { id: member.id, name: 'member', email: member.email, role: 'MEMBER' },
+      ]),
+    );
+    expect(res.text).not.toMatch(/password/i);
+
+    const denied = await ctx.call(
+      'get',
+      `/projects/${projectId}/members`,
+      outsider,
+    );
+    expect(denied.status).toBe(403);
+  });
+
+  it('MEMBER projeyi günceller ve üye listesini değiştirir', async () => {
+    const res = await ctx.call('patch', `/projects/${projectId}`, member, {
+      name: 'Web v2',
+      budget: 2000,
+      memberIds: [viewer.id],
+    });
+    expect(res.status).toBe(200);
+    const p = bodyOf<ProjectBody>(res);
+    expect(p).toMatchObject({ name: 'Web v2', budget: 2000, color: 'purple' });
+    expect(p.members.map((m) => m.user.id)).toEqual([viewer.id]);
+  });
+
+  it('VIEWER ve ekip dışı kullanıcı güncelleyemez → 403; olmayan proje → 404', async () => {
+    expect(
+      (await ctx.call('patch', `/projects/${projectId}`, viewer, { name: 'x' }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await ctx.call('patch', `/projects/${projectId}`, outsider, {
+          name: 'x',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await ctx.call('patch', '/projects/yok', pm, { name: 'x' })).status,
+    ).toBe(404);
+  });
+
+  it('ekipten çıkarılan kullanıcı proje üyeliğini ve görev atamalarını kaybeder', async () => {
+    const task = bodyOf<{ id: string }>(
+      await ctx.call('post', '/tasks', pm, {
+        title: 'Atanan',
+        projectId,
+        assigneeId: viewer.id,
+      }),
+    );
+    expect(
+      (await ctx.call('delete', `/teams/${teamId}/members/${viewer.id}`, pm))
+        .status,
+    ).toBe(200);
+
+    const members = bodyOf<unknown[]>(
+      await ctx.call('get', `/projects/${projectId}/members`, pm),
+    );
+    expect(members).toEqual([]);
+    const tasks = bodyOf<{ id: string; assigneeId: string | null }[]>(
+      await ctx.call('get', `/tasks/project/${projectId}`, pm),
+    );
+    expect(tasks.find((t) => t.id === task.id)?.assigneeId).toBeNull();
+  });
+});

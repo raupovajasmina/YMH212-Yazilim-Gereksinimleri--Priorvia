@@ -33,3 +33,6 @@ export const TEAM_ROLES: TeamRole[] = Object.values(TeamRole);
 
 /** Görev ve proje oluşturup değiştirebilen roller (VIEWER yalnızca okuyabilir). */
 export const EDITOR_ROLES: readonly TeamRole[] = [TeamRole.PM, TeamRole.MEMBER];
+
+/** Arayüzün desteklediği proje renkleri. */
+export const PROJECT_COLORS = ['blue', 'green', 'orange', 'purple', 'red'];

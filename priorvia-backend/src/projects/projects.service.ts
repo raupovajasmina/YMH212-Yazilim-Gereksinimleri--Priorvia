@@ -1,10 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MembershipService } from '../membership/membership.service';
 import { EDITOR_ROLES, TeamRole } from '../common/domain.constants';
 import { publicUserSelect } from '../common/public-user.select';
-import { CreateProjectDto } from './dto/project.dto';
+import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 
+const PROJECT_MEMBERS_INCLUDE = {
+  members: { include: { user: { select: publicUserSelect } } },
+} as const;
+
+/**
+ * Proje kuralları: listeleme/detay ekip üyelerine; oluşturma ve düzenleme
+ * PM ve MEMBER'a; silme yalnızca PM'e açıktır. Proje üyeleri ekibin
+ * üyeleri arasından seçilir.
+ */
 @Injectable()
 export class ProjectsService {
   constructor(
@@ -12,22 +21,59 @@ export class ProjectsService {
     private membership: MembershipService,
   ) {}
 
-  /** Proje oluşturma PM ve MEMBER'a açık; VIEWER oluşturamaz. */
   async create(dto: CreateProjectDto, userId: string) {
     await this.membership.assertRole(userId, dto.teamId, EDITOR_ROLES);
+    const { memberIds, deadline, ...fields } = dto;
+    await this.assertTeamMembers(memberIds, dto.teamId);
 
     const project = await this.prisma.project.create({
-      data: dto,
-      include: { team: true },
+      data: {
+        ...fields,
+        deadline: deadline ? new Date(deadline) : undefined,
+        members: memberIds
+          ? { create: memberIds.map((id) => ({ userId: id })) }
+          : undefined,
+      },
+      include: PROJECT_MEMBERS_INCLUDE,
     });
 
-    await this.prisma.activityLog.create({
-      data: {
-        action: `"${project.name}" projesi olusturuldu`,
-        userId,
-        teamId: dto.teamId,
-      },
+    await this.logActivity(
+      `"${project.name}" projesi olusturuldu`,
+      userId,
+      dto.teamId,
+    );
+
+    return project;
+  }
+
+  async update(id: string, dto: UpdateProjectDto, userId: string) {
+    const teamId = await this.membership.getTeamIdOfProject(id);
+    await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
+    const { memberIds, deadline, ...fields } = dto;
+    await this.assertTeamMembers(memberIds, teamId);
+
+    const project = await this.prisma.$transaction(async (tx) => {
+      if (memberIds) {
+        await tx.projectMember.deleteMany({ where: { projectId: id } });
+      }
+      return tx.project.update({
+        where: { id },
+        data: {
+          ...fields,
+          deadline: deadline ? new Date(deadline) : undefined,
+          members: memberIds
+            ? { create: memberIds.map((uid) => ({ userId: uid })) }
+            : undefined,
+        },
+        include: PROJECT_MEMBERS_INCLUDE,
+      });
     });
+
+    await this.logActivity(
+      `"${project.name}" projesi guncellendi`,
+      userId,
+      teamId,
+    );
 
     return project;
   }
@@ -37,7 +83,10 @@ export class ProjectsService {
 
     return this.prisma.project.findMany({
       where: { teamId },
-      include: { tasks: true },
+      include: {
+        ...PROJECT_MEMBERS_INCLUDE,
+        tasks: { select: { id: true, status: true } },
+      },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -46,9 +95,10 @@ export class ProjectsService {
     const teamId = await this.membership.getTeamIdOfProject(id);
     await this.membership.assertMember(userId, teamId);
 
-    const project = await this.prisma.project.findUnique({
+    return this.prisma.project.findUniqueOrThrow({
       where: { id },
       include: {
+        ...PROJECT_MEMBERS_INCLUDE,
         tasks: {
           include: {
             assignee: { select: publicUserSelect },
@@ -57,23 +107,57 @@ export class ProjectsService {
         },
       },
     });
-    if (!project) throw new NotFoundException('Proje bulunamadi.');
-    return project;
+  }
+
+  /** Projenin üyeleri ve ekipteki rolleri. */
+  async findMembers(id: string, userId: string) {
+    const teamId = await this.membership.getTeamIdOfProject(id);
+    await this.membership.assertMember(userId, teamId);
+
+    const members = await this.prisma.projectMember.findMany({
+      where: { projectId: id },
+      select: {
+        user: {
+          select: {
+            ...publicUserSelect,
+            teamMemberships: { where: { teamId }, select: { role: true } },
+          },
+        },
+      },
+    });
+    return members.map(({ user: { teamMemberships, ...user } }) => ({
+      ...user,
+      role: teamMemberships[0]?.role ?? null,
+    }));
   }
 
   /** Projeyi yalnızca ekibin PM'i silebilir. */
   async remove(id: string, userId: string) {
-    const project = await this.prisma.project.findUnique({ where: { id } });
-    if (!project) throw new NotFoundException('Proje bulunamadi.');
-    await this.membership.assertRole(userId, project.teamId, [TeamRole.PM]);
-    await this.prisma.project.delete({ where: { id } });
-    await this.prisma.activityLog.create({
-      data: {
-        action: `"${project.name}" projesi silindi`,
-        userId,
-        teamId: project.teamId,
-      },
-    });
+    const teamId = await this.membership.getTeamIdOfProject(id);
+    await this.membership.assertRole(userId, teamId, [TeamRole.PM]);
+
+    const project = await this.prisma.project.delete({ where: { id } });
+    await this.logActivity(`"${project.name}" projesi silindi`, userId, teamId);
     return { message: 'Proje silindi.' };
+  }
+
+  /** Proje üyeleri yalnızca projenin ekibinden seçilebilir (değilse 400). */
+  private async assertTeamMembers(
+    memberIds: string[] | undefined,
+    teamId: string,
+  ) {
+    if (!memberIds || memberIds.length === 0) return;
+    const count = await this.prisma.teamMember.count({
+      where: { teamId, userId: { in: memberIds } },
+    });
+    if (count !== memberIds.length) {
+      throw new BadRequestException(
+        'Proje uyeleri yalnizca takimin uyeleri arasindan secilebilir.',
+      );
+    }
+  }
+
+  private async logActivity(action: string, userId: string, teamId: string) {
+    await this.prisma.activityLog.create({ data: { action, userId, teamId } });
   }
 }
