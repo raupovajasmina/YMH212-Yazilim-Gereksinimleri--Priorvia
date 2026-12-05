@@ -70,9 +70,20 @@ export async function assertPortFree(port: number): Promise<void> {
         'testler ayrı bir port kullanmalı (UI_TEST_PORT).',
     );
   }
-  await new Promise<void>((ok, fail) => {
+  // macOS'ta "::" ve 127.0.0.1 ayrı ayrı bağlanabildiği için ikisi de denenir:
+  // yalnızca 127.0.0.1'e bağlı bir süreç de "localhost" isteklerini alır.
+  for (const host of ['127.0.0.1', '::']) {
+    await probePort(port, host);
+  }
+}
+
+function probePort(port: number, host: string): Promise<void> {
+  return new Promise<void>((ok, fail) => {
     const probe = createServer();
-    probe.once('error', (err: NodeJS.ErrnoException) =>
+    probe.once('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT') {
+        return ok(); // bu makinede IPv6 yok
+      }
       fail(
         err.code === 'EADDRINUSE'
           ? new Error(
@@ -82,8 +93,8 @@ export async function assertPortFree(port: number): Promise<void> {
                 'ya da UI_TEST_PORT ile başka bir port seçin.',
             )
           : err,
-      ),
-    );
-    probe.listen(port, () => probe.close(() => ok()));
+      );
+    });
+    probe.listen(port, host, () => probe.close(() => ok()));
   });
 }
