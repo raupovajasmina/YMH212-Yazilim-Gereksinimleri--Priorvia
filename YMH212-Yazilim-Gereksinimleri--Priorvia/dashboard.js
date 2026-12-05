@@ -14,7 +14,7 @@
    Backend varsa fetch() kullanır, yoksa localStorage fallback'e geçer.
    API_BASE = backend URL. Değiştirmen gerekmez.
    ─────────────────────────────────────────────────────────────────────── */
-var API_BASE = 'http://localhost:3000';
+var API_BASE = 'http://localhost:4000/api';
 var _backendAvailable = null; // null=bilinmiyor, true/false=test edildi
 
 function checkBackend() {
