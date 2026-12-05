@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { MembershipService } from '../membership/membership.service';
 import { publicUserSelect } from '../common/public-user.select';
-import { EDITOR_ROLES } from '../common/domain.constants';
+import { EDITOR_ROLES, TASK_STATUS_LABELS } from '../common/domain.constants';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
 const TASK_INCLUDE = {
@@ -89,7 +89,7 @@ export class TasksService {
 
     if (dto.status) {
       await this.logActivity(
-        `"${updated.title}" gorevi "${dto.status}" durumuna tasindi`,
+        `"${updated.title}" gorevi "${TASK_STATUS_LABELS[dto.status]}" durumuna tasindi`,
         userId,
         teamId,
       );

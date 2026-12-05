@@ -75,6 +75,16 @@ describe('Görev düzenleme (e2e)', () => {
     });
   });
 
+  it('durum değişikliği aktivite akışına okunur adla yazılır', async () => {
+    const teamId = bodyOf<{ teamId: string }>(
+      await ctx.call('get', `/projects/${projectId}`, pm),
+    ).teamId;
+    const res = await ctx.call('get', `/stats/team/${teamId}/activity`, pm);
+    const latest = bodyOf<{ action: string; user: { id: string } }[]>(res)[0];
+    expect(latest.action).toBe('"Rapor" gorevi "Tamamlandi" durumuna tasindi');
+    expect(latest.user.id).toBe(member.id);
+  });
+
   it('null gönderilen açıklama, bitiş tarihi ve atanan kişi silinir', async () => {
     const res = await ctx.call('patch', `/tasks/${taskId}`, member, {
       description: null,
