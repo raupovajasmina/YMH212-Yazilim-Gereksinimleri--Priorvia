@@ -12,8 +12,9 @@ async function bootstrap() {
   app.enableCors({ origin: getFrontendUrl() });
 
   app.setGlobalPrefix('api');
+  app.enableShutdownHooks();
 
   await app.listen(process.env.PORT || 4000);
   console.log(`Priorvia Backend calisiyor --> http://localhost:4000/api`);
 }
-bootstrap();
+void bootstrap();
