@@ -153,7 +153,7 @@
           <select class="db-select db-proj-filter-sel" id="dashProjectFilter" style="min-width:180px;padding:9px 12px;font-size:13px">
             <option value="">🗂 Tüm Projeler</option>
           </select>
-          <button class="btn-primary" id="newTaskBtn">
+          <button class="btn-primary requires-editor" id="newTaskBtn">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Yeni Görev
           </button>
@@ -204,17 +204,17 @@
             <div class="db-k-col" data-col="todo">
               <div class="db-k-header"><span class="db-k-dot" style="background:#94a3b8"></span><span class="db-k-title">YAPILACAK</span><span class="db-k-count" id="cnt-todo">0</span></div>
               <div class="db-k-list" id="list-todo" ondragover="event.preventDefault()" ondrop="onDrop(event,'todo')"><div class="db-k-empty" id="empty-todo">Henüz görev eklenmedi.</div></div>
-              <button class="db-k-add" onclick="openDrawer('todo')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
+              <button class="db-k-add requires-editor" onclick="openDrawer('todo')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
             </div>
             <div class="db-k-col" data-col="inprogress">
               <div class="db-k-header"><span class="db-k-dot" style="background:#f59e0b"></span><span class="db-k-title">DEVAM EDİYOR</span><span class="db-k-count" id="cnt-inprogress">0</span></div>
               <div class="db-k-list" id="list-inprogress" ondragover="event.preventDefault()" ondrop="onDrop(event,'inprogress')"><div class="db-k-empty" id="empty-inprogress">Henüz görev eklenmedi.</div></div>
-              <button class="db-k-add" onclick="openDrawer('inprogress')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
+              <button class="db-k-add requires-editor" onclick="openDrawer('inprogress')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
             </div>
             <div class="db-k-col" data-col="done">
               <div class="db-k-header"><span class="db-k-dot" style="background:#22c55e"></span><span class="db-k-title">TAMAMLANDI</span><span class="db-k-count" id="cnt-done">0</span></div>
               <div class="db-k-list" id="list-done" ondragover="event.preventDefault()" ondrop="onDrop(event,'done')"><div class="db-k-empty" id="empty-done">Henüz görev eklenmedi.</div></div>
-              <button class="db-k-add" onclick="openDrawer('done')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
+              <button class="db-k-add requires-editor" onclick="openDrawer('done')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Görev Ekle</button>
             </div>
           </div>
         </section>
@@ -285,7 +285,7 @@
           <h1 class="db-page-title">Görevlerim</h1>
           <p class="db-page-sub">Size atanan görevler</p>
         </div>
-        <button class="btn-primary" onclick="openDrawer('todo')">
+        <button class="btn-primary requires-editor" onclick="openDrawer('todo')">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Yeni Görev
         </button>
@@ -905,16 +905,6 @@
           <div class="stt-card-body">
             <div class="stt-danger-row">
               <div>
-                <div class="stt-danger-title">Tüm Görevleri Temizle</div>
-                <div class="stt-danger-desc">Tüm görevler kalıcı olarak silinir. Bu işlem geri alınamaz.</div>
-              </div>
-              <button class="stt-danger-btn" onclick="sttClearTasks()">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-                Temizle
-              </button>
-            </div>
-            <div class="stt-danger-row">
-              <div>
                 <div class="stt-danger-title">Arşivi Temizle</div>
                 <div class="stt-danger-desc">Arşivdeki tüm görevler kalıcı olarak silinir.</div>
               </div>
@@ -926,7 +916,7 @@
             <div class="stt-danger-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
               <div>
                 <div class="stt-danger-title">Hesabı Sıfırla</div>
-                <div class="stt-danger-desc">Tüm veriler (görevler, projeler, ekip, arşiv) silinir.</div>
+                <div class="stt-danger-desc">Bu tarayıcıdaki yerel veriler (arşiv, bildirimler, aktivite) silinir. Sunucudaki görev, proje ve ekip verileri etkilenmez.</div>
               </div>
               <button class="stt-danger-btn stt-danger-btn--hard" onclick="sttResetAll()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.93"/></svg>
@@ -959,8 +949,9 @@
         <span class="db-ferr" id="fTitleErr">Bu alan zorunludur.</span>
       </div>
       <div class="db-fg">
-        <label>Proje</label>
+        <label>Proje <span style="color:#e53e3e">*</span></label>
         <select id="fProject" class="db-input"><option value="">— Proje Seçin —</option></select>
+        <span class="db-ferr" id="fProjectErr">Görev bir projeye ait olmalı; proje seçin.</span>
       </div>
       <div class="db-fg">
         <label>Açıklama</label>
@@ -990,8 +981,10 @@
       <div class="db-fg" id="progressGroup" style="display:none">
         <label>İlerleme: <span id="progressVal">0</span>%</label>
         <input type="range" id="fProgress" style="width:100%;accent-color:var(--green-700)" min="0" max="100" value="0" />
+        <span class="db-drawer-hint">İlerleme yalnızca bu tarayıcıda saklanır.</span>
       </div>
     </div>
+    <p class="db-form-error" id="taskError" role="alert"></p>
     <div class="db-drawer-ft">
       <button class="btn-ghost" id="drawerCancel">İptal</button>
       <button class="btn-primary" id="drawerSave">Kaydet</button>

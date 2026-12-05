@@ -41,7 +41,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /* ── STATE ────────────────────────────────────── */
-var tasks       = JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]');
+var tasks       = [];   /* aktif ekibin tüm projelerinin görevleri — backend'den (GET /tasks/project/:id) */
 var activities  = JSON.parse(localStorage.getItem('priorvia_activity') || '[]');
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
 var projects    = [];   /* aktif ekibin projeleri — backend'den (GET /projects/team/:teamId) */
@@ -135,8 +135,100 @@ function loadProjects() {
       if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
       projects = list.map(mapProject);
       refreshProjectViews();
+      return loadTasks();
     })
     .catch(function(err) { showSaveBar(err.message); });
+}
+
+/* ── GÖREVLER (backend) ───────────────────────── */
+/* İlerleme yüzdesi backend'de yok: YALNIZCA bu tarayıcıda (localStorage) tutulur. */
+var TASK_PROGRESS_KEY = 'priorvia_task_progress';
+
+function getTaskProgressMap() {
+  try { return JSON.parse(localStorage.getItem(TASK_PROGRESS_KEY) || '{}'); }
+  catch (e) { return {}; }
+}
+function saveTaskProgress(id, value) {
+  var map = getTaskProgressMap();
+  if (value > 0) map[id] = value; else delete map[id];
+  localStorage.setItem(TASK_PROGRESS_KEY, JSON.stringify(map));
+}
+
+/* Arşiv backend'de yok (Aşama 4): arşivlenen görev YALNIZCA bu tarayıcıda panodan gizlenir. */
+function isArchivedLocally(id) {
+  return archived.some(function(a){ return a.id === id; });
+}
+
+/** Backend görevini arayüz biçimine çevirir (durum/öncelik eşlemeleri api.js'te). */
+function mapTask(t) {
+  return {
+    id:            t.id,
+    title:         t.title,
+    desc:          t.description || '',
+    priority:      PRIORITY_FROM_API[t.priority] || 'med',
+    status:        STATUS_FROM_API[t.status] || 'todo',
+    date:          t.dueDate ? t.dueDate.slice(0, 10) : '',
+    projectId:     t.projectId,
+    assigneeId:    t.assignee ? t.assignee.id : '',
+    assignee:      t.assignee ? t.assignee.name : '',
+    assigneeEmail: t.assignee ? t.assignee.email : '',
+    creatorId:     t.creatorId,
+    createdAt:     t.createdAt,
+    updatedAt:     t.updatedAt,
+    progress:      getTaskProgressMap()[t.id] || 0
+  };
+}
+
+/** Aktif ekibin tüm projelerinin görevlerini yükler. */
+function loadTasks() {
+  if (!currentTeam) {
+    tasks = [];
+    refreshTaskViews();
+    return Promise.resolve();
+  }
+  var teamId = currentTeam.id;
+  return Promise.all(projects.map(function(p) {
+    return apiRequest('GET', '/tasks/project/' + p.id);
+  }))
+    .then(function(lists) {
+      if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
+      tasks = [].concat.apply([], lists)
+        .filter(function(t){ return !isArchivedLocally(t.id); })
+        .map(mapTask);
+      refreshTaskViews();
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
+
+/** Backend'den gelen görevi listeye ekler ya da günceller; arayüz görevini döndürür. */
+function upsertTask(apiTask) {
+  var task = mapTask(apiTask);
+  if (isArchivedLocally(task.id)) return task;
+  var i = tasks.findIndex(function(t){ return t.id === task.id; });
+  if (i === -1) tasks.push(task); else tasks[i] = task;
+  return task;
+}
+
+function removeTaskLocal(id) {
+  tasks = tasks.filter(function(t){ return t.id !== id; });
+}
+
+/** Görevlere bağlı tüm görünümleri yeniler. */
+function refreshTaskViews() {
+  /* Proje kartlarındaki tamamlanma oranı görevlerden hesaplanır */
+  projects.forEach(function(p) {
+    p.taskSummary = tasks
+      .filter(function(t){ return t.projectId === p.id; })
+      .map(function(t){ return { id: t.id, status: STATUS_TO_API[t.status] }; });
+  });
+  render();
+  renderMyTasks();
+  renderProjects();
+  renderCalendar();
+  renderTeam();
+  clearDismissedAlerts();
+  updateAlerts();
+  if (typeof renderDashChart === 'function') renderDashChart();
 }
 
 function refreshProjectViews() {
@@ -481,6 +573,7 @@ function populateAssigneeSelect(selectedValue, projectId) {
 }
 
 function openDrawer(defaultStatus) {
+  if (!canEdit()) return; /* VIEWER görev oluşturamaz (düğmeler de gizli) */
   defaultStatus = defaultStatus || 'todo';
   editId = null;
   document.getElementById('editTaskId').value = '';
@@ -495,7 +588,10 @@ function openDrawer(defaultStatus) {
   document.getElementById('progressGroup').style.display = defaultStatus === 'inprogress' ? 'flex' : 'none';
   document.getElementById('fTitle').classList.remove('err');
   document.getElementById('fTitleErr').classList.remove('show');
-  populateProjectDropdown('');
+  clearTaskFormErrors();
+  /* Panoda proje filtresi seçiliyse yeni görev o projeye açılır */
+  populateProjectDropdown(dashSelectedProject || '');
+  document.getElementById('fProject').disabled = false;
 
   /* Assignee select'i doldur */
   var projId = document.getElementById('fProject').value || '';
@@ -507,8 +603,10 @@ function openDrawer(defaultStatus) {
 }
 
 function openEditDrawer(id) {
+  if (!canEdit()) return; /* VIEWER görev düzenleyemez */
   var task = tasks.find(function(t){ return t.id === id; });
   if (!task) return;
+  clearTaskFormErrors();
   editId = id;
   document.getElementById('editTaskId').value = id;
   document.getElementById('drawerTitle').textContent = 'Görevi Düzenle';
@@ -521,15 +619,9 @@ function openEditDrawer(id) {
   document.getElementById('progressVal').textContent = task.progress || 0;
   document.getElementById('progressGroup').style.display = task.status === 'inprogress' ? 'flex' : 'none';
   populateProjectDropdown(task.projectId || '');
- 
-  /* Assignee'yi ID|name|email formatında seç */
-  var assigneeVal = '';
-  if (task.assigneeId) {
-    assigneeVal = task.assigneeId + '|' + (task.assignee || '') + '|' + (task.assigneeEmail || '');
-  } else {
-    assigneeVal = task.assignee || '';
-  }
-  populateAssigneeSelect(assigneeVal, task.projectId || '');
+  /* Backend görevin projesini değiştirmeyi desteklemiyor */
+  document.getElementById('fProject').disabled = true;
+  populateAssigneeSelect(task.assigneeId || '', task.projectId || '');
  
   document.getElementById('taskDrawer').classList.add('open');
   document.getElementById('dbOverlay').classList.add('open');
@@ -548,69 +640,78 @@ function closeAllDrawers() {
   editId = null;
 }
 
+function clearTaskFormErrors() {
+  document.getElementById('fProject').classList.remove('err');
+  document.getElementById('fProjectErr').classList.remove('show');
+  setText('taskError', '');
+}
+
 function saveTask() {
   var title = document.getElementById('fTitle').value.trim();
+  var projectId = document.getElementById('fProject').value;
+  clearTaskFormErrors();
   if (!title) {
     document.getElementById('fTitle').classList.add('err');
     document.getElementById('fTitleErr').classList.add('show');
     return;
   }
- 
-  /* Assignee alanını parse et: "id|name|email" ya da eski "name" formatı */
-  var rawAssignee   = document.getElementById('fAssignee').value.trim();
-  var assigneeName  = rawAssignee;
-  var assigneeId    = '';
-  var assigneeEmail = '';
- 
-  if (rawAssignee.indexOf('|') !== -1) {
-    var parts      = rawAssignee.split('|');
-    assigneeId     = parts[0] || '';
-    assigneeName   = parts[1] || '';
-    assigneeEmail  = parts[2] || '';
+  if (!editId && !projectId) {
+    document.getElementById('fProject').classList.add('err');
+    document.getElementById('fProjectErr').classList.add('show');
+    return;
   }
- 
-  var taskData = {
-    title:        title,
-    desc:         document.getElementById('fDesc').value.trim(),
-    priority:     document.getElementById('fPriority').value,
-    date:         document.getElementById('fDate').value,
-    assignee:     assigneeName,
-    assigneeId:   assigneeId,
-    assigneeEmail:assigneeEmail,
-    status:       document.getElementById('fStatus').value,
-    progress:     parseInt(document.getElementById('fProgress').value) || 0,
-    projectId:    document.getElementById('fProject').value || ''
+
+  /* Atanan kişi seçeneğinin değeri: "id|ad|e-posta" */
+  var assigneeId = document.getElementById('fAssignee').value.split('|')[0] || '';
+  var desc       = document.getElementById('fDesc').value.trim();
+  var date       = document.getElementById('fDate').value;
+  var status     = document.getElementById('fStatus').value;
+  var progress   = parseInt(document.getElementById('fProgress').value) || 0;
+
+  /* Düzenlemede boş bırakılan alan null gönderilir → backend'de silinir */
+  var clear = editId ? null : undefined;
+  var body = {
+    title:       title,
+    description: desc || clear,
+    priority:    PRIORITY_TO_API[document.getElementById('fPriority').value],
+    status:      STATUS_TO_API[status],
+    dueDate:     date || clear,
+    assigneeId:  assigneeId || clear
   };
- 
-  if (editId) {
-    tasks = tasks.map(function(t){ return t.id === editId ? Object.assign({}, t, taskData) : t; });
-    addActivity('"' + title + '" güncellendi', 'orange');
-    addNotif('Görev güncellendi: ' + title, 'update');
-    showSaveBar('Görev güncellendi.');
-  } else {
-    taskData.id        = Date.now().toString();
-    taskData.createdAt = new Date().toISOString();
-    tasks.push(taskData);
-    addActivity('Yeni görev: "' + title + '"', 'green');
-    addNotif('Yeni görev oluşturuldu: ' + title, 'new');
-    showSaveBar('Görev oluşturuldu.');
-  }
- 
-  if (taskData.status === 'done') {
-    addNotif('"' + title + '" tamamlandı — PM onayı gerekiyor', 'warn');
-  }
- 
-  persist();
-  render();
-  renderMyTasks();
-  renderProjects();
-  clearDismissedAlerts();
-  updateAlerts();
-  closeDrawer();
+  if (!editId) body.projectId = projectId;
+
+  var isEdit = !!editId;
+  var btn = document.getElementById('drawerSave');
+  btn.disabled = true;
+  apiRequest(isEdit ? 'PATCH' : 'POST', isEdit ? '/tasks/' + editId : '/tasks', body)
+    .then(function(saved) {
+      saveTaskProgress(saved.id, status === 'inprogress' ? progress : 0);
+      upsertTask(saved);
+      /* Bildirimler backend'de yok: yerel (bkz. addNotif) */
+      if (isEdit) {
+        addActivity('"' + title + '" güncellendi', 'orange');
+        addNotif('Görev güncellendi: ' + title, 'update');
+        showSaveBar('Görev güncellendi.');
+      } else {
+        addActivity('Yeni görev: "' + title + '"', 'green');
+        addNotif('Yeni görev oluşturuldu: ' + title, 'new');
+        showSaveBar('Görev oluşturuldu.');
+      }
+      /* Aşama 4: PM onay akışı (pending_approval) gelene kadar "tamamlandı" doğrudan DONE */
+      if (status === 'done') addNotif('"' + title + '" tamamlandı', 'warn');
+      refreshTaskViews();
+      closeDrawer();
+    })
+    .catch(function(err) { setText('taskError', err.message); })
+    .then(function() { btn.disabled = false; });
 }
 
-/* ── ARCHIVE TASK (PM Approval) ───────────────── */
+/* ── ARCHIVE TASK (PM Approval) ───────────────────
+   Arşiv backend'de yok — Aşama 4'te sunucuya taşınacak. Şimdilik görevin
+   kopyası localStorage'a yazılır ve görev YALNIZCA bu tarayıcıda panodan
+   gizlenir; backend'deki görev silinmez, diğer üyeler görmeye devam eder. */
 function archiveTask(id) {
+  if (!isPM()) return;
   var task = tasks.find(function(t){ return t.id === id; });
   if (!task) return;
   if (!confirm('"' + task.title + '" arşive taşınacak. PM olarak onaylıyor musunuz?')) return;
@@ -620,14 +721,13 @@ function archiveTask(id) {
     archivedBy: currentUser
   });
   archived.push(archivedTask);
-  tasks = tasks.filter(function(t){ return t.id !== id; });
+  removeTaskLocal(id);
 
   addActivity('"' + task.title + '" arşive taşındı', 'blue');
   addNotif('"' + task.title + '" PM tarafından onaylanarak arşive taşındı', 'archive');
 
   localStorage.setItem('priorvia_archive', JSON.stringify(archived));
-  persist();
-  render();
+  refreshTaskViews();
   renderArchive();
   showSaveBar('Görev arşive taşındı.');
 }
@@ -853,19 +953,11 @@ function renderMyTasks() {
   if (!list) return;
  
   var profile = getMyProfile();
-  var myName  = (profile.name || currentUser).toLowerCase().trim();
-  var myId    = profile.id || '';
-  var myEmail = (profile.email || '').toLowerCase().trim();
+  var me      = getSessionUser();
  
-  /* ── 1. Filtrele: ID öncelikli, sonra e-posta, son çare isim ── */
+  /* ── 1. Filtrele: bana (oturumdaki kullanıcı id'si) atanan görevler ── */
   var myTasks = tasks.filter(function(t) {
-    /* ID eşleşmesi (en güvenli) */
-    if (myId && t.assigneeId && t.assigneeId === myId) return true;
-    /* E-posta eşleşmesi */
-    if (myEmail && t.assigneeEmail && t.assigneeEmail.toLowerCase().trim() === myEmail) return true;
-    /* İsim eşleşmesi — YALNIZCA assigneeId yoksa uygula (eski görevler) */
-    if (!t.assigneeId && t.assignee && t.assignee.toLowerCase().trim() === myName) return true;
-    return false;
+    return me && t.assigneeId === me.id;
   });
  
   setText('myTaskCount', myTasks.length);
@@ -880,7 +972,7 @@ function renderMyTasks() {
   }
  
   /* ── 2. Akıllı sıralama ── */
-  var priorityOrder = { urgent: 0, high: 1, med: 2, low: 3 };
+  var priorityOrder = { high: 0, med: 1, low: 2 };
   var statusOrder   = { todo: 0, inprogress: 0, pending_approval: 1, done: 2 };
   var BIG = 99999999999999;
  
@@ -907,7 +999,7 @@ function renderMyTasks() {
  
   myTasks.forEach(function(task) {
     var proj        = projects.find(function(p){ return p.id === task.projectId; });
-    var pLabel      = { urgent:'ACİL', high:'YÜKSEK', med:'ORTA', low:'DÜŞÜK' }[task.priority] || 'ORTA';
+    var pLabel      = { high:'YÜKSEK', med:'ORTA', low:'DÜŞÜK' }[task.priority] || 'ORTA';
     var statusLabel = { todo:'Yapılacak', inprogress:'Devam Ediyor', done:'Tamamlandı', pending_approval:'PM Onayı Bekliyor' }[task.status] || task.status;
     var statusCls   = { todo:'db-mt-todo', inprogress:'db-mt-prog', done:'db-mt-done', pending_approval:'db-mt-pending' }[task.status] || 'db-mt-todo';
  
@@ -934,7 +1026,7 @@ function renderMyTasks() {
       dateHtml = '<span style="font-size:11.5px;color:var(--text-muted)">Tarih belirlenmedi</span>';
     }
  
-    var borderColor = { urgent:'#dc2626', high:'#ef4444', med:'#f59e0b', low:'var(--green-600)' }[task.priority] || 'transparent';
+    var borderColor = { high:'#ef4444', med:'#f59e0b', low:'var(--green-600)' }[task.priority] || 'transparent';
  
     html += '<div class="db-mytask-card' + (task.status === 'done' ? ' db-card-done' : '') + '" style="border-left-color:' + borderColor + '">' +
       '<div class="db-card-top">' +
@@ -954,12 +1046,12 @@ function renderMyTasks() {
         (proj ? '<span class="db-proj-badge db-proj-' + proj.color + '">' + escHtml(proj.name) + '</span>' : '') +
       '</div>' +
       '<div class="db-mytask-actions">' +
-        '<button class="db-action-pill db-action-edit" onclick="openEditDrawer(\'' + task.id + '\')">Düzenle</button>' +
+        '<button class="db-action-pill db-action-edit requires-editor" onclick="openEditDrawer(\'' + task.id + '\')">Düzenle</button>' +
         (task.status === 'done'
           ? '<button class="db-action-pill db-action-review" onclick="openReviewModal(\'' + task.id + '\')">👁 Review</button>'
           : '') +
         (task.status === 'done'
-          ? '<button class="db-action-pill db-action-archive" onclick="archiveTask(\'' + task.id + '\')">Arşivle (PM)</button>'
+          ? '<button class="db-action-pill db-action-archive requires-pm" onclick="archiveTask(\'' + task.id + '\')">Arşivle (PM)</button>'
           : '') +
       '</div>' +
     '</div>';
@@ -1297,7 +1389,7 @@ function buildCard(task) {
   card.className = 'db-task-card' + (task.status === 'done' ? ' db-card-done' : '');
   card.dataset.id       = task.id;
   card.dataset.priority = task.priority;
-  card.draggable = true;
+  card.draggable = canEdit(); /* VIEWER kart taşıyamaz */
   card.addEventListener('dragstart', function(){ dragId = task.id; });
 
   var pLabel = { high:'YÜKSEK', med:'ORTA', low:'DÜŞÜK' }[task.priority] || '';
@@ -1325,15 +1417,15 @@ function buildCard(task) {
   var projHTML = proj ? '<span class="db-proj-badge db-proj-' + proj.color + '">' + escHtml(proj.name.substring(0,12)) + '</span>' : '';
   var assigneeHTML = task.assignee ? '<span class="db-card-assignee">' + escHtml(initials(task.assignee)) + '</span>' : '';
   var archiveBtn = task.status === 'done'
-    ? '<button class="db-card-btn" title="Arşivle (PM)" onclick="archiveTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg></button>'
+    ? '<button class="db-card-btn requires-pm" title="Arşivle (PM)" onclick="archiveTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg></button>'
     : '';
 
   card.innerHTML =
     '<div class="db-card-top"><span class="priority-tag ' + task.priority + '">' + pLabel + '</span>' +
     overdueHTML +
    '<div class="db-card-actions">' + archiveBtn +
-      '<button class="db-card-btn" title="Düzenle" onclick="openEditDrawer(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
-      '<button class="db-card-btn danger" title="Sil" onclick="deleteTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>' +
+      '<button class="db-card-btn requires-editor" title="Düzenle" onclick="openEditDrawer(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
+      '<button class="db-card-btn danger requires-editor" title="Sil" onclick="deleteTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>' +
     '</div></div>' +
     '<div class="db-card-title">' + escHtml(task.title) + '</div>' +
     progressHTML +
@@ -1342,34 +1434,52 @@ function buildCard(task) {
   return card;
 }
 
-/* ── DRAG & DROP ──────────────────────────────── */
+/* ── DRAG & DROP ──────────────────────────────────
+   Sürükle-bırak = PATCH /tasks/:id { status }. Kart hemen taşınır;
+   backend reddederse eski sütuna geri döner. */
 function onDrop(e, col) {
   e.preventDefault();
-  if (!dragId) return;
-  var task = tasks.find(function(t){ return t.id === dragId; });
-  tasks = tasks.map(function(t){ return t.id === dragId ? Object.assign({}, t, {status: col}) : t; });
-  if (task) {
-    addActivity('"' + task.title + '" → ' + colLabel(col), 'blue');
-    if (col === 'done') addNotif('"' + task.title + '" tamamlandı — PM onayı bekliyor', 'warn');
-  }
+  var id = dragId;
   dragId = null;
-  persist();
+  if (!id || !canEdit()) return;
+  var task = tasks.find(function(t){ return t.id === id; });
+  if (!task || task.status === col) return;
+  var prevStatus = task.status;
+  task.status = col;
   render();
-  clearDismissedAlerts();
-  updateAlerts();
-  showSaveBar('Görev taşındı.');
+
+  apiRequest('PATCH', '/tasks/' + id, { status: STATUS_TO_API[col] })
+    .then(function(updated) {
+      upsertTask(updated);
+      addActivity('"' + task.title + '" → ' + colLabel(col), 'blue');
+      /* Aşama 4: PM onayı (pending_approval) yok; şimdilik yalnızca bilgi bildirimi */
+      if (col === 'done') addNotif('"' + task.title + '" tamamlandı', 'warn');
+      refreshTaskViews();
+      showSaveBar('Görev taşındı.');
+    })
+    .catch(function(err) {
+      var current = tasks.find(function(t){ return t.id === id; });
+      if (current) current.status = prevStatus;
+      refreshTaskViews();
+      showSaveBar(err.message);
+    });
 }
 
 /* ── DELETE ───────────────────────────────────── */
 function deleteTask(id) {
+  if (!canEdit()) return;
   var task = tasks.find(function(t){ return t.id === id; });
   if (!task) return;
   if (!confirm('"' + task.title + '" silinecek. Emin misiniz?')) return;
-  tasks = tasks.filter(function(t){ return t.id !== id; });
-  addActivity('"' + task.title + '" silindi', 'orange');
-  persist();
-  render();
-  showSaveBar('Görev silindi.');
+  apiRequest('DELETE', '/tasks/' + id)
+    .then(function() {
+      removeTaskLocal(id);
+      saveTaskProgress(id, 0);
+      addActivity('"' + task.title + '" silindi', 'orange');
+      refreshTaskViews();
+      showSaveBar('Görev silindi.');
+    })
+    .catch(function(err) { showSaveBar(err.message); });
 }
 
 /* ── STATS ────────────────────────────────────── */
@@ -1738,17 +1848,10 @@ if (!selProjId) {
     '</tr></thead><tbody>';
 
   filteredMembers.forEach(function(m) {
-    var totalTaskCount = tasks.filter(function(t){
-      if (t.assigneeId) return t.assigneeId === m.id;
-      return t.assignee && t.assignee.toLowerCase() === m.name.toLowerCase();
-    }).length;
+    var totalTaskCount = tasks.filter(function(t){ return t.assigneeId === m.id; }).length;
 
     var projTaskCount = selProjId
-      ? tasks.filter(function(t){
-          var match = t.assigneeId ? t.assigneeId === m.id
-                                   : (t.assignee && t.assignee.toLowerCase() === m.name.toLowerCase());
-          return match && t.projectId === selProjId;
-        }).length
+      ? tasks.filter(function(t){ return t.assigneeId === m.id && t.projectId === selProjId; }).length
       : totalTaskCount;
     var ini    = m.name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
     var joined = !m.joinedAt ? '—' : new Date(m.joinedAt).toLocaleDateString('tr-TR', {
@@ -1830,7 +1933,8 @@ var profileModalMode = 'view';
 function openMyProfile() {
   var profile = getMyProfile();
   var ini = profile.name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
-  var myTasks    = tasks.filter(function(t){ return t.assignee && t.assignee.toLowerCase() === profile.name.toLowerCase(); });
+  var me         = getSessionUser();
+  var myTasks    = tasks.filter(function(t){ return me && t.assigneeId === me.id; });
   var myDone     = myTasks.filter(function(t){ return t.status === 'done'; }).length;
   var myProjects = projects.filter(function(p){ return p.members && p.members.length > 0; }).length;
 
@@ -1863,7 +1967,7 @@ function openMemberProfile(id) {
   if (!m) return;
   var roleLabel = { pm:'Proje Yöneticisi', member:'Ekip Üyesi', viewer:'Görüntüleyici' };
   var ini = m.name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
-  var mTasks    = tasks.filter(function(t){ return t.assignee && t.assignee.toLowerCase() === m.name.toLowerCase(); });
+  var mTasks    = tasks.filter(function(t){ return t.assigneeId === m.id; });
   var mDone     = mTasks.filter(function(t){ return t.status === 'done'; }).length;
   var mProjects = projects.filter(function(p){ return p.members && p.members.indexOf(m.id) !== -1; }).length;
 
@@ -1911,7 +2015,6 @@ function saveProfileFromModal() {
   if (!name) { alert('Ad Soyad zorunludur.'); return; }
  
   var existing  = getMyProfile();
-  var oldName   = existing.name || currentUser;
   var profileId = existing.id || ('pm_' + Date.now());
  
   var data = {
@@ -1926,9 +2029,6 @@ function saveProfileFromModal() {
  
   saveMyProfile(data);
  
-  if (oldName.trim().toLowerCase() !== name.trim().toLowerCase()) {
-    updateTasksAfterProfileRename(oldName, name, profileId, data.email);
-  }
  
   var ini = name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
   setText('prfViewAvatar', ini);
@@ -1991,7 +2091,6 @@ function saveMyProfileFromView() {
   if (!name) { alert('Ad Soyad zorunludur.'); return; }
  
   var existing = getMyProfile();
-  var oldName  = existing.name || currentUser;
  
   /* Profil ID oluştur/koru */
   var profileId = existing.id || ('pm_' + Date.now());
@@ -2010,10 +2109,6 @@ function saveMyProfileFromView() {
   currentUser = data.name;
   localStorage.setItem('priorvia_user', data.name);
  
-  /* İsim değiştiyse görevleri güncelle */
-  if (oldName.trim().toLowerCase() !== name.trim().toLowerCase()) {
-    updateTasksAfterProfileRename(oldName, name, profileId, data.email);
-  }
  
   updateUserInfo();
  
@@ -2035,11 +2130,7 @@ function updateWelcome() {
   setText('welcomeMsg', (h<12?'Günaydın':h<18?'İyi günler':'İyi akşamlar') + ', ' + currentUser.split(' ')[0] + ' 👋');
 }
 
-/* ── PERSIST ──────────────────────────────────── */
-function persist() {
-  localStorage.setItem('priorvia_tasks', JSON.stringify(tasks));
-  clearDismissedAlerts();
-}
+
 /* ── SAVE BAR ─────────────────────────────────── */
 var saveBarTimer = null;
 function showSaveBar(msg) {
@@ -2112,7 +2203,6 @@ function sttSaveProfile() {
   if (!name) { alert('Ad Soyad zorunludur.'); return; }
  
   var existing  = getMyProfile();
-  var oldName   = existing.name || currentUser;
   var profileId = existing.id || ('pm_' + Date.now());
  
   var titleEl = document.getElementById('sttTitle');
@@ -2129,10 +2219,6 @@ function sttSaveProfile() {
  
   saveMyProfile(data);
  
-  /* İsim değiştiyse görevleri güncelle */
-  if (oldName.trim().toLowerCase() !== name.trim().toLowerCase()) {
-    updateTasksAfterProfileRename(oldName, name, profileId, data.email);
-  }
  
   sttLoadProfile();
   showSaveBar('Profil güncellendi.');
@@ -2235,7 +2321,7 @@ function sttSaveTags() {
 function sttExportJSON() {
   var data = {
     exportDate: new Date().toISOString(),
-    tasks:      JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]'),
+    tasks:      tasks,
     projects:   projects,
     team:       teamMembers,
     archive:    JSON.parse(localStorage.getItem('priorvia_archive')  || '[]'),
@@ -2252,7 +2338,6 @@ function sttExportJSON() {
 
 /* ── CSV Export ───────────────────────────────── */
 function sttExportCSV() {
-  var tasks = JSON.parse(localStorage.getItem('priorvia_tasks') || '[]');
   var rows  = [['ID','Başlık','Açıklama','Öncelik','Durum','Atanan','Tarih','Proje']];
   var projs = projects;
   tasks.forEach(function(t) {
@@ -2280,15 +2365,6 @@ function sttExportCSV() {
 }
 
 /* ── Tehlikeli İşlemler ───────────────────────── */
-function sttClearTasks() {
-  if (!confirm('Tüm görevler silinecek. Bu işlem geri alınamaz. Emin misiniz?')) return;
-  tasks = [];
-  persist();
-  render();
-  renderMyTasks();
-  showSaveBar('Tüm görevler silindi.');
-}
-
 function sttClearArchive() {
   if (!confirm('Arşiv temizlenecek. Bu işlem geri alınamaz. Emin misiniz?')) return;
   archived = [];
@@ -2298,15 +2374,15 @@ function sttClearArchive() {
 }
 
 function sttResetAll() {
-  if (!confirm('TÜM VERİLER silinecek (görevler, projeler, ekip, arşiv). Bu işlem GERİ ALINAMAZ. Devam etmek istiyor musunuz?')) return;
-  if (!confirm('Son onay: Tüm Priorvia verileriniz kalıcı olarak silinecek. Onaylıyor musunuz?')) return;
+  /* Yalnızca yerel veriler: görev/proje/ekip sunucuda, buradan silinmez */
+  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv, bildirimler, aktivite) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
   ['priorvia_tasks','priorvia_projects','priorvia_team','priorvia_archive',
    'priorvia_notifs','priorvia_activity'].forEach(function(k){
     localStorage.removeItem(k);
   });
-  tasks=[]; projects=[]; teamMembers=[]; archived=[]; notifications=[]; activities=[];
-  render(); renderTeam(); renderProjects(); renderMyTasks(); renderNotificationsFull(); renderArchive();
-  showSaveBar('Tüm veriler sıfırlandı.');
+  archived=[]; notifications=[]; activities=[];
+  loadTasks(); renderNotificationsFull(); renderArchive();
+  showSaveBar('Yerel veriler sıfırlandı.');
 }
 
 /* ── Settings View render ─────────────────────── */
@@ -2805,43 +2881,6 @@ if (_origThemeToggle) {
     setTimeout(renderDashChart, 300);
   });
 }
-function migrateTaskAssigneeIds() {
-  /* Eski görevlerde assigneeId yoksa, isim eşleşmesiyle ekle */
-  var changed = false;
-  tasks = tasks.map(function(t) {
-    if (t.assigneeId) return t; /* zaten var */
-    if (!t.assignee)  return t; /* kimseye atanmamış */
-    var match = teamMembers.find(function(m){
-      return m.name && m.name.toLowerCase().trim() === t.assignee.toLowerCase().trim();
-    });
-    if (match) {
-      changed = true;
-      return Object.assign({}, t, {
-        assigneeId:    match.id    || '',
-        assigneeEmail: match.email || ''
-      });
-    }
-    return t;
-  });
-  /* Kendi profilime atanmış görevler için PM ID'sini ekle */
-  var myProfile = getMyProfile();
-  if (myProfile.id) {
-    tasks = tasks.map(function(t) {
-      if (t.assigneeId) return t;
-      if (!t.assignee)  return t;
-      if (t.assignee.toLowerCase().trim() === (myProfile.name || '').toLowerCase().trim()) {
-        changed = true;
-        return Object.assign({}, t, {
-          assigneeId:    myProfile.id,
-          assigneeEmail: myProfile.email || ''
-        });
-      }
-      return t;
-    });
-  }
-  if (changed) persist();
-}
-
 /* ── REVIEW YORUM SİSTEMİ ───────────────────────── */
 
 /* Yorumları localStorage'dan oku */
@@ -2933,29 +2972,4 @@ function submitReviewComment() {
   }
 
   showSaveBar('Yorum eklendi.');
-}
-
-function updateTasksAfterProfileRename(oldName, newName, profileId, newEmail) {
-  var changed = false;
-  tasks = tasks.map(function(t) {
-    var matchById    = profileId && t.assigneeId && t.assigneeId === profileId;
-    var matchByEmail = newEmail  && t.assigneeEmail && t.assigneeEmail.toLowerCase() === newEmail.toLowerCase();
-    /* Eski isimdeki görevler: ID yoksa isimle eşleştir */
-    var matchByName  = !t.assigneeId && t.assignee && t.assignee.toLowerCase().trim() === oldName.toLowerCase().trim();
- 
-    if (matchById || matchByEmail || matchByName) {
-      changed = true;
-      return Object.assign({}, t, {
-        assignee:     newName,
-        assigneeId:   profileId || t.assigneeId || '',
-        assigneeEmail:newEmail  || t.assigneeEmail || ''
-      });
-    }
-    return t;
-  });
-  if (changed) {
-    persist();
-    render();
-    renderMyTasks();
-  }
 }
