@@ -1,4 +1,11 @@
-import { IsString, IsOptional, IsDateString, IsIn } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  ValidateIf,
+} from 'class-validator';
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -34,28 +41,33 @@ export class CreateTaskDto {
   assigneeId?: string;
 }
 
+/**
+ * Gönderilmeyen alan değişmez. null gönderilen description, dueDate ve
+ * assigneeId silinir (atama boşalır); title, status ve priority silinemez (400).
+ */
 export class UpdateTaskDto {
-  @IsOptional()
+  @ValidateIf((o: UpdateTaskDto) => o.title !== undefined)
   @IsString()
+  @IsNotEmpty()
   title?: string;
 
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
-  @IsOptional()
+  @ValidateIf((o: UpdateTaskDto) => o.status !== undefined)
   @IsIn(TASK_STATUSES)
   status?: TaskStatus;
 
-  @IsOptional()
+  @ValidateIf((o: UpdateTaskDto) => o.priority !== undefined)
   @IsIn(TASK_PRIORITIES)
   priority?: TaskPriority;
 
   @IsOptional()
   @IsDateString()
-  dueDate?: string;
+  dueDate?: string | null;
 
   @IsOptional()
   @IsString()
-  assigneeId?: string;
+  assigneeId?: string | null;
 }

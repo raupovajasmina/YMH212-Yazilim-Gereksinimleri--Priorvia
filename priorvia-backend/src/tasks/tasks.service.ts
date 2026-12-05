@@ -11,6 +11,12 @@ const TASK_INCLUDE = {
   creator: { select: publicUserSelect },
 } as const;
 
+/** undefined → değişmez, null → silinir, metin → tarih. */
+function toDateField(value: string | null | undefined) {
+  if (value === undefined) return undefined;
+  return value === null ? null : new Date(value);
+}
+
 /**
  * Görev kuralları: okuma ekip üyelerine açık; oluşturma, güncelleme ve
  * silme yalnızca PM ve MEMBER rollerine (VIEWER yazamaz).
@@ -74,7 +80,7 @@ export class TasksService {
       where: { id },
       data: {
         ...dto,
-        dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
+        dueDate: toDateField(dto.dueDate),
       },
       include: TASK_INCLUDE,
     });

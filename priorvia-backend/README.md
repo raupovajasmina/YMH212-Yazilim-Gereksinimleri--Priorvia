@@ -174,6 +174,8 @@ Ek kurallar:
   Projeden veya ekipten çıkarılan kişinin görev atamaları boşaltılır.
 - `PATCH /projects/:id`: gönderilmeyen alan değişmez; `null` gönderilen `description` ve `deadline`
   silinir, `color` `blue`'ya, `budget` `0`'a döner. `name` silinemez.
+- `PATCH /tasks/:id`: gönderilmeyen alan değişmez; `null` gönderilen `description`, `dueDate` ve
+  `assigneeId` silinir. `title`, `status` ve `priority` silinemez (`400`).
 - `VIEWER` okuyabilir ama görev ve proje oluşturamaz, görev güncelleyemez veya silemez.
 
 ## WebSocket
