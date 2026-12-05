@@ -885,7 +885,11 @@
             Veri Dışa Aktar
           </div>
           <div class="stt-card-body">
-            <p style="font-size:13.5px;color:var(--text-secondary);margin-bottom:20px">Tüm görev ve proje verilerinizi yedekleyebilirsiniz.</p>
+            <p style="font-size:13.5px;color:var(--text-secondary);margin-bottom:12px">Seçtiğiniz projeyi görevleriyle (arşivdekiler dahil) sunucudan indirin.</p>
+            <div class="db-fg" style="margin-bottom:16px">
+              <label class="stt-label" for="sttExportProject">Proje</label>
+              <select class="db-select" id="sttExportProject"></select>
+            </div>
             <div class="stt-export-grid">
               <button class="stt-export-btn" onclick="sttExportJSON()">
                 <div class="stt-export-icon">
@@ -893,7 +897,7 @@
                 </div>
                 <div>
                   <div class="stt-export-title">JSON Formatı</div>
-                  <div class="stt-export-desc">Tüm veriyi ham JSON olarak indir</div>
+                  <div class="stt-export-desc">Proje ve görevleri ham JSON olarak indir</div>
                 </div>
               </button>
               <button class="stt-export-btn" onclick="sttExportCSV()">
@@ -902,7 +906,7 @@
                 </div>
                 <div>
                   <div class="stt-export-title">CSV / Excel</div>
-                  <div class="stt-export-desc">Görevleri tablo formatında indir</div>
+                  <div class="stt-export-desc">Görevleri Excel'de açılan tablo olarak indir</div>
                 </div>
               </button>
             </div>

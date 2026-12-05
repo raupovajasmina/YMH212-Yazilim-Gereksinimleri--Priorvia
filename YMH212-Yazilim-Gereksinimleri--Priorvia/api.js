@@ -111,9 +111,57 @@ function apiRequest(method, path, body, options) {
     });
 }
 
+/**
+ * Kimlikli dosya indirme (ör. GET /projects/:id/export). Dosya adı sunucunun
+ * Content-Disposition başlığından alınır; yoksa fallbackName kullanılır.
+ * Hatalar apiRequest ile aynı biçimde (ApiError) fırlatılır. Dosya adını döndürür.
+ */
+function apiDownload(path, fallbackName) {
+  var headers = {};
+  var tok = getToken();
+  if (tok) headers['Authorization'] = 'Bearer ' + tok;
+  return fetch(API_BASE + path, { method: 'GET', headers: headers })
+    .catch(function() {
+      throw new ApiError(0, 'Sunucuya ulaşılamadı. Backend çalışıyor mu? (' + API_BASE + ')');
+    })
+    .then(function(res) {
+      if (!res.ok) {
+        return res.text().then(function(text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+          if (res.status === 401) handleUnauthorized();
+          throw new ApiError(res.status, extractErrorMessage(data, res.status), data);
+        });
+      }
+      var name = fileNameFromDisposition(res.headers.get('Content-Disposition')) || fallbackName;
+      return res.blob().then(function(blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+        return name;
+      });
+    });
+}
+
+/** Content-Disposition'dan dosya adı (önce filename*=UTF-8'', sonra filename="..."). */
+function fileNameFromDisposition(header) {
+  if (!header) return '';
+  var star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try { return decodeURIComponent(star[1]); } catch (e) { /* düz ada düş */ }
+  }
+  var plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain ? plain[1] : '';
+}
+
 /* ── Değer eşlemeleri (arayüz ↔ backend) ──────── */
 var STATUS_TO_API = { todo: 'TODO', inprogress: 'IN_PROGRESS', done: 'DONE',
-                      pending_approval: 'DONE' /* Aşama 4'e kadar onay akışı yok */ };
+                      pending_approval: 'DONE' /* görüntü durumu: onay isteği approvalRequested alanında */ };
 var STATUS_FROM_API = { TODO: 'todo', IN_PROGRESS: 'inprogress', DONE: 'done' };
 var PRIORITY_TO_API = { urgent: 'HIGH', high: 'HIGH', med: 'MEDIUM', low: 'LOW' };
 var PRIORITY_FROM_API = { HIGH: 'high', MEDIUM: 'med', LOW: 'low' };

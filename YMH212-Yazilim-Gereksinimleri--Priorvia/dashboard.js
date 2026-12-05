@@ -437,6 +437,7 @@ function refreshProjectViews() {
   renderProjects();
   populateProjectDropdown(); /* görev formunda yapılmış seçim korunur */
   populateDashProjectFilter();
+  populateExportProjects();
   renderTeam();
 }
 
@@ -1223,6 +1224,7 @@ function renderProjects() {
         '<span class="db-proj-pct" style="color:' + color + '">%' + completion + '</span>' +
       '</div>' +
       '<div class="db-proj-actions">' +
+        '<button class="db-card-btn" title="CSV olarak indir (Excel)" onclick="exportProject(\'' + p.id + '\', \'csv\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>' +
         '<button class="db-card-btn requires-editor" title="Düzenle" onclick="openProjectDrawer(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
         '<button class="db-card-btn danger requires-pm" title="Sil" onclick="deleteProject(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
       '</div>' +
@@ -2618,51 +2620,36 @@ function sttSaveTags() {
   showSaveBar('Etiketler güncellendi.');
 }
 
-/* ── JSON Export ──────────────────────────────── */
-function sttExportJSON() {
-  var data = {
-    exportDate: new Date().toISOString(),
-    tasks:      tasks,
-    projects:   projects,
-    team:       teamMembers,
-    archive:    archived,
-  };
-  var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  var url  = URL.createObjectURL(blob);
-  var a    = document.createElement('a');
-  a.href   = url;
-  a.download = 'priorvia-backup-' + new Date().toISOString().slice(0,10) + '.json';
-  a.click();
-  URL.revokeObjectURL(url);
-  showSaveBar('JSON dosyası indirildi.');
+/* ── Dışa aktarma (backend) ───────────────────────
+   GET /projects/:id/export?format=csv|json — ekibin her üyesi indirebilir.
+   CSV Excel uyumludur (UTF-8 BOM, ';' ayırıcı); arşivdeki görevler de dahildir. */
+function exportProject(projectId, format) {
+  var proj = projects.find(function(p){ return p.id === projectId; });
+  if (!proj) { showSaveBar('Önce bir proje seçin.'); return Promise.resolve(); }
+  return apiDownload('/projects/' + projectId + '/export?format=' + format, 'proje.' + format)
+    .then(function(name) { showSaveBar(name + ' indirildi.'); })
+    .catch(function(err) { showSaveBar(err.message); });
 }
 
-/* ── CSV Export ───────────────────────────────── */
+/** Ayarlar > Veri: dışa aktarılacak proje listesi (seçim korunur). */
+function populateExportProjects() {
+  var sel = document.getElementById('sttExportProject');
+  if (!sel) return;
+  var prev = sel.value;
+  sel.innerHTML = projects.length
+    ? projects.map(function(p) {
+        return '<option value="' + escHtml(p.id) + '">' + escHtml(p.name) + '</option>';
+      }).join('')
+    : '<option value="">Proje yok</option>';
+  if (projects.some(function(p){ return p.id === prev; })) sel.value = prev;
+}
+
+function sttExportJSON() {
+  return exportProject((document.getElementById('sttExportProject') || {}).value, 'json');
+}
+
 function sttExportCSV() {
-  var rows  = [['ID','Başlık','Açıklama','Öncelik','Durum','Atanan','Tarih','Proje']];
-  var projs = projects;
-  tasks.forEach(function(t) {
-    var proj = projs.find(function(p){ return p.id === t.projectId; });
-    rows.push([
-      t.id,
-      '"' + (t.title  || '').replace(/"/g,'""') + '"',
-      '"' + (t.desc   || '').replace(/"/g,'""') + '"',
-      t.priority   || '',
-      t.status     || '',
-      t.assignee   || '',
-      t.date       || '',
-      proj ? '"' + proj.name.replace(/"/g,'""') + '"' : ''
-    ]);
-  });
-  var csv  = rows.map(function(r){ return r.join(','); }).join('\n');
-  var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  var url  = URL.createObjectURL(blob);
-  var a    = document.createElement('a');
-  a.href   = url;
-  a.download = 'priorvia-gorevler-' + new Date().toISOString().slice(0,10) + '.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-  showSaveBar('CSV dosyası indirildi.');
+  return exportProject((document.getElementById('sttExportProject') || {}).value, 'csv');
 }
 
 /* ── Tehlikeli İşlemler ───────────────────────── */
@@ -2697,6 +2684,7 @@ function sttResetAll() {
 /* ── Settings View render ─────────────────────── */
 function renderSettings() {
   sttLoadProfile();
+  populateExportProjects();
 
   // Tema radio'larını doğru ayarla
   var savedMode = localStorage.getItem('priorvia_theme_mode') || (darkMode ? 'dark' : 'light');
