@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { publicUserSelect } from '../common/public-user.select';
 import { TaskStatus } from '../common/domain.constants';
 
 @Injectable()
@@ -67,7 +68,7 @@ export class StatsService {
   async getActivityLog(teamId: string, limit = 20) {
     return this.prisma.activityLog.findMany({
       where: { teamId },
-      include: { user: { select: { name: true, email: true } } },
+      include: { user: { select: publicUserSelect } },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });

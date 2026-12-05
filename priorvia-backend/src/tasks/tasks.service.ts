@@ -1,5 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { publicUserSelect } from '../common/public-user.select';
+
+const TASK_INCLUDE = {
+  assignee: { select: publicUserSelect },
+  creator: { select: publicUserSelect },
+} as const;
 import { EventsGateway } from '../events/events.gateway';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
@@ -23,7 +29,7 @@ export class TasksService {
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
         creatorId,
       },
-      include: { assignee: true, creator: true },
+      include: TASK_INCLUDE,
     });
 
     this.events.emitToProject(task.projectId, 'task:created', task);
@@ -40,7 +46,7 @@ export class TasksService {
   async findByProject(projectId: string) {
     return this.prisma.task.findMany({
       where: { projectId },
-      include: { assignee: true, creator: true },
+      include: TASK_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -58,7 +64,7 @@ export class TasksService {
         ...dto,
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
       },
-      include: { assignee: true, creator: true },
+      include: TASK_INCLUDE,
     });
 
     this.events.emitToProject(updated.projectId, 'task:updated', updated);

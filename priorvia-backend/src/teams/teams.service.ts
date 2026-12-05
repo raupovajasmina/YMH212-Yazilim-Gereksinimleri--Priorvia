@@ -4,6 +4,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { publicUserSelect } from '../common/public-user.select';
 import { TeamRole } from '../common/domain.constants';
 
 @Injectable()
@@ -16,7 +17,7 @@ export class TeamsService {
         name,
         members: { create: { userId: ownerId, role: TeamRole.PM } },
       },
-      include: { members: { include: { user: true } } },
+      include: { members: { include: { user: { select: publicUserSelect } } } },
     });
 
     await this.prisma.activityLog.create({
@@ -33,7 +34,10 @@ export class TeamsService {
   async findMyTeams(userId: string) {
     return this.prisma.team.findMany({
       where: { members: { some: { userId } } },
-      include: { members: { include: { user: true } }, projects: true },
+      include: {
+        members: { include: { user: { select: publicUserSelect } } },
+        projects: true,
+      },
     });
   }
 
@@ -50,7 +54,7 @@ export class TeamsService {
 
     const member = await this.prisma.teamMember.create({
       data: { userId: user.id, teamId, role: TeamRole.MEMBER },
-      include: { user: true },
+      include: { user: { select: publicUserSelect } },
     });
 
     await this.prisma.activityLog.create({
@@ -67,7 +71,7 @@ export class TeamsService {
   async removeMember(teamId: string, userId: string, removerId: string) {
     const member = await this.prisma.teamMember.findUnique({
       where: { userId_teamId: { userId, teamId } },
-      include: { user: true },
+      include: { user: { select: publicUserSelect } },
     });
     if (!member) throw new NotFoundException('Uye bulunamadi.');
 

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { publicUserSelect } from '../common/public-user.select';
 import { CreateProjectDto } from './dto/project.dto';
 
 @Injectable()
@@ -34,7 +35,14 @@ export class ProjectsService {
   async findOne(id: string) {
     const project = await this.prisma.project.findUnique({
       where: { id },
-      include: { tasks: { include: { assignee: true, creator: true } } },
+      include: {
+        tasks: {
+          include: {
+            assignee: { select: publicUserSelect },
+            creator: { select: publicUserSelect },
+          },
+        },
+      },
     });
     if (!project) throw new NotFoundException('Proje bulunamadi.');
     return project;
