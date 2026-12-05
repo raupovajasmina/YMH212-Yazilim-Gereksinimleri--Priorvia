@@ -7,7 +7,6 @@ import { StatsModule } from './stats/stats.module';
 import { EventsModule } from './events/events.module';
 import { ProjectsModule } from './projects/projects.module';
 import { AppController } from './app.controller';
-import { AppService } from './app.service';
 
 @Module({
   imports: [
@@ -20,6 +19,5 @@ import { AppService } from './app.service';
     ProjectsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}
