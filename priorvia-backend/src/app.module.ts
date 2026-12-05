@@ -8,6 +8,7 @@ import { StatsModule } from './stats/stats.module';
 import { EventsModule } from './events/events.module';
 import { ProjectsModule } from './projects/projects.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { UsersModule } from './users/users.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -21,6 +22,7 @@ import { AppController } from './app.controller';
     EventsModule,
     ProjectsModule,
     NotificationsModule,
+    UsersModule,
   ],
   controllers: [AppController],
 })

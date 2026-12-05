@@ -84,7 +84,8 @@ model Task {
   dueDate     DateTime?
   projectId   String
   assigneeId  String?
-  creatorId   String
+  /// Hesabını silen kullanıcının görevleri korunur; oluşturan boş kalır.
+  creatorId   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -96,8 +97,8 @@ model Task {
   approvalRequestedById String?
 
   project             Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  assignee            User?   @relation("AssignedTo", fields: [assigneeId], references: [id])
-  creator             User    @relation("CreatedBy", fields: [creatorId], references: [id])
+  assignee            User?   @relation("AssignedTo", fields: [assigneeId], references: [id], onDelete: SetNull)
+  creator             User?   @relation("CreatedBy", fields: [creatorId], references: [id], onDelete: SetNull)
   approvalRequestedBy User?   @relation("ApprovalRequestedBy", fields: [approvalRequestedById], references: [id], onDelete: SetNull)
 
   notifications Notification[]
@@ -106,11 +107,12 @@ model Task {
 model ActivityLog {
   id        String   @id @default(uuid())
   action    String
-  userId    String
+  /// Hesabını silen kullanıcının kayıtları ekip geçmişinde kalır (kullanıcı boş).
+  userId    String?
   teamId    String?
   createdAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 }
 
 /// Kullanıcıya özel bildirim (görev atama, teslim tarihi yaklaşıyor, arşiv onayı...).

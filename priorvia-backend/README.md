@@ -128,8 +128,9 @@ erDiagram
   User ||--o{ ProjectMember : ""
   Project ||--o{ Task : "görevler"
   User |o--o{ Task : "atanan (assignee)"
-  User ||--o{ Task : "oluşturan (creator)"
+  User |o--o{ Task : "oluşturan (creator)"
   Team ||--o{ ActivityLog : "aktivite akışı"
+  User |o--o{ ActivityLog : "yapan"
   User ||--o{ Notification : "bildirimler"
   Task |o--o{ Notification : "ilgili görev"
   User |o--o{ Task : "arşiv onayı isteyen"
@@ -188,6 +189,10 @@ olmayan kayıt `404 Not Found` alır.
 | PATCH  | `/api/notifications/:id/read`        | Bildirimi okundu işaretle                                                                        | Sahibi       |
 | PATCH  | `/api/notifications/read-all`        | Tüm bildirimleri okundu yap (`{ count }`)                                                        | Giriş yapmış |
 | DELETE | `/api/notifications/:id`             | Bildirimi sil                                                                                    | Sahibi       |
+| GET    | `/api/users/me`                      | Kendi profilim (`id`, `name`, `email`, `createdAt`)                                              | Giriş yapmış |
+| PATCH  | `/api/users/me`                      | Adımı değiştir (`{ name }`)                                                                      | Giriş yapmış |
+| PATCH  | `/api/users/me/password`             | Şifre değiştir (`{ currentPassword, newPassword }`)                                              | Giriş yapmış |
+| DELETE | `/api/users/me`                      | Hesabımı kalıcı olarak sil (`{ password }`)                                                      | Giriş yapmış |
 
 Ek kurallar:
 
@@ -204,6 +209,13 @@ Ek kurallar:
   az kalınca (tamamlanmamış, atanmış görevler; `@nestjs/schedule` ile 10 dakikada bir kontrol) oluşur.
   Aynı hatırlatma ikinci kez oluşmaz (görev + atanan kişi + teslim tarihi anahtarı). Başkasının
   bildirimi için `404` döner.
+- Hesap (`/users/me`): şifre hataları `400` döner (`401` değil; ön yüz 401'de oturumu kapatır). Yeni
+  şifre en az 6 karakter ve eskisinden farklı olmalı. Ad değişince ekip arkadaşlarına `member:updated`
+  gider. Hesap silme şifre onayı ister; kullanıcı, başka üyeleri olan bir ekibin tek PM'iyse `409`
+  (önce PM rolünü devretmeli). Tek üyesi olduğu ekipler projeleriyle silinir; diğer ekiplerde atandığı
+  görevler atanmamış olur, oluşturduğu görevler ve aktivite kayıtları kalır (kullanıcı alanı boşalır).
+  Ekiplere `member:removed`, etkilenen görevler için `task:updated` gider; açık socket bağlantıları
+  kapatılır ve eski token `401` alır.
 - Dışa aktarma: CSV, Excel'in Türkçe karakterleri doğru açması için UTF-8 BOM ile başlar; alan
   ayırıcı `;` (Türkçe Excel'de virgül ondalık ayırıcıdır), satır sonu CRLF. `=`, `+`, `-`, `@` ile
   başlayan hücrelerin başına `'` eklenir (CSV/formül enjeksiyonu). Dosya adı

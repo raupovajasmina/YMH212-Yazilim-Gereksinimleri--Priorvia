@@ -120,6 +120,11 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     this.server.to(userRoom(userId)).emit(event, data);
   }
 
+  /** Kullanıcının tüm bağlantılarını kapatır (ör. hesap silinince). */
+  disconnectUser(userId: string) {
+    this.server.in(userRoom(userId)).disconnectSockets(true);
+  }
+
   /**
    * Kullanıcının tüm bağlantılarını ekibin proje odalarından çıkarır ve
    * kullanıcıya ilgili olayı ('membership:removed' / 'membership:changed') gönderir.
