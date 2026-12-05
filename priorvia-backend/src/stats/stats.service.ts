@@ -1,13 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { MembershipService } from '../membership/membership.service';
 import { publicUserSelect } from '../common/public-user.select';
 import { TaskStatus } from '../common/domain.constants';
 
 @Injectable()
 export class StatsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private membership: MembershipService,
+  ) {}
 
-  async getProjectStats(projectId: string) {
+  async getProjectStats(projectId: string, userId: string) {
+    const teamId = await this.membership.getTeamIdOfProject(projectId);
+    await this.membership.assertMember(userId, teamId);
+
     const [total, done, inProgress, todo] = await Promise.all([
       this.prisma.task.count({ where: { projectId } }),
       this.prisma.task.count({ where: { projectId, status: TaskStatus.DONE } }),
@@ -38,7 +45,9 @@ export class StatsService {
     };
   }
 
-  async getTeamStats(teamId: string) {
+  async getTeamStats(teamId: string, userId: string) {
+    await this.membership.assertMember(userId, teamId);
+
     const projects = await this.prisma.project.findMany({
       where: { teamId },
       select: { id: true },
@@ -65,7 +74,9 @@ export class StatsService {
     };
   }
 
-  async getActivityLog(teamId: string, limit = 20) {
+  async getActivityLog(teamId: string, userId: string, limit = 20) {
+    await this.membership.assertMember(userId, teamId);
+
     return this.prisma.activityLog.findMany({
       where: { teamId },
       include: { user: { select: publicUserSelect } },
