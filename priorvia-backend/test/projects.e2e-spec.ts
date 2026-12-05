@@ -67,6 +67,44 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     projectId = p.id;
   });
 
+  it('projeyi oluşturan kişi otomatik proje üyesi olur', async () => {
+    const res = await ctx.call('post', '/projects', pm, {
+      name: 'Tek',
+      teamId,
+    });
+    expect(res.status).toBe(201);
+    const p = bodyOf<ProjectBody>(res);
+    expect(p.members.map((m) => m.user.id)).toEqual([pm.id]);
+    await ctx.call('delete', `/projects/${p.id}`, pm);
+  });
+
+  it('görev yalnızca proje üyelerine atanabilir; ekip üyesi olsa da değilse 400', async () => {
+    // Projede: pm, member. viewer ekipte ama projede değil.
+    const bad = await ctx.call('post', '/tasks', member, {
+      title: 'x',
+      projectId,
+      assigneeId: viewer.id,
+    });
+    expect(bad.status).toBe(400);
+    expect(bodyOf<{ message: string }>(bad).message).toBe(
+      'Gorev yalnizca projenin uyelerinden birine atanabilir.',
+    );
+
+    const ok = await ctx.call('post', '/tasks', member, {
+      title: 'Atanan',
+      projectId,
+      assigneeId: pm.id,
+    });
+    expect(ok.status).toBe(201);
+    const taskId = bodyOf<{ id: string }>(ok).id;
+
+    const badUpdate = await ctx.call('patch', `/tasks/${taskId}`, member, {
+      assigneeId: viewer.id,
+    });
+    expect(badUpdate.status).toBe(400);
+    await ctx.call('delete', `/tasks/${taskId}`, member);
+  });
+
   it('geçersiz renk, negatif bütçe veya ekip dışı üye → 400', async () => {
     for (const extra of [
       { color: 'pink' },
@@ -111,7 +149,14 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     expect(denied.status).toBe(403);
   });
 
-  it('MEMBER projeyi günceller ve üye listesini değiştirir', async () => {
+  it('MEMBER projeyi günceller; projeden çıkanın görev ataması boşalır', async () => {
+    const task = bodyOf<{ id: string }>(
+      await ctx.call('post', '/tasks', member, {
+        title: 'Uyenin gorevi',
+        projectId,
+        assigneeId: member.id,
+      }),
+    );
     const res = await ctx.call('patch', `/projects/${projectId}`, member, {
       name: 'Web v2',
       budget: 2000,
@@ -121,6 +166,12 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     const p = bodyOf<ProjectBody>(res);
     expect(p).toMatchObject({ name: 'Web v2', budget: 2000, color: 'purple' });
     expect(p.members.map((m) => m.user.id)).toEqual([viewer.id]);
+
+    const tasks = bodyOf<{ id: string; assigneeId: string | null }[]>(
+      await ctx.call('get', `/tasks/project/${projectId}`, pm),
+    );
+    expect(tasks.find((t) => t.id === task.id)?.assigneeId).toBeNull();
+    await ctx.call('delete', `/tasks/${task.id}`, pm);
   });
 
   it('VIEWER ve ekip dışı kullanıcı güncelleyemez → 403; olmayan proje → 404', async () => {

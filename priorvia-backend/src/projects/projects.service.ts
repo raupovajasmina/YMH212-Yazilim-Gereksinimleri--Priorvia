@@ -21,18 +21,18 @@ export class ProjectsService {
     private membership: MembershipService,
   ) {}
 
+  /** Projeyi oluşturan kişi otomatik olarak proje üyesi olur. */
   async create(dto: CreateProjectDto, userId: string) {
     await this.membership.assertRole(userId, dto.teamId, EDITOR_ROLES);
     const { memberIds, deadline, ...fields } = dto;
     await this.assertTeamMembers(memberIds, dto.teamId);
+    const allMembers = [...new Set([userId, ...(memberIds ?? [])])];
 
     const project = await this.prisma.project.create({
       data: {
         ...fields,
         deadline: deadline ? new Date(deadline) : undefined,
-        members: memberIds
-          ? { create: memberIds.map((id) => ({ userId: id })) }
-          : undefined,
+        members: { create: allMembers.map((id) => ({ userId: id })) },
       },
       include: PROJECT_MEMBERS_INCLUDE,
     });
@@ -55,6 +55,11 @@ export class ProjectsService {
     const project = await this.prisma.$transaction(async (tx) => {
       if (memberIds) {
         await tx.projectMember.deleteMany({ where: { projectId: id } });
+        // Projeden çıkarılan kişilerin bu projedeki görev atamaları boşaltılır.
+        await tx.task.updateMany({
+          where: { projectId: id, assigneeId: { notIn: memberIds } },
+          data: { assigneeId: null },
+        });
       }
       return tx.project.update({
         where: { id },

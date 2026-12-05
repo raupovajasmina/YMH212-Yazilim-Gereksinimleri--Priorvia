@@ -29,6 +29,15 @@ export class MembershipService {
     return (await this.getRole(userId, teamId)) !== null;
   }
 
+  /** Kullanıcı projenin üyesi mi (ProjectMember)? */
+  async isProjectMember(userId: string, projectId: string): Promise<boolean> {
+    const member = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId } },
+      select: { id: true },
+    });
+    return member !== null;
+  }
+
   /** Ekip yoksa 404, kullanıcı üye değilse 403. Kullanıcının rolünü döndürür. */
   async assertMember(userId: string, teamId: string): Promise<TeamRole> {
     const team = await this.prisma.team.findUnique({

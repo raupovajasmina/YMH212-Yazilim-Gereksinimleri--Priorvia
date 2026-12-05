@@ -172,6 +172,7 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       const res = await call('post', '/projects', member, {
         name: 'Proje A',
         teamId: teamA,
+        memberIds: [viewer.id],
       });
       expect(res.status).toBe(201);
       projectA = bodyOf<Entity>(res).id;
@@ -190,7 +191,7 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       projectB = bodyOf<Entity>(resB).id;
     });
 
-    it('MEMBER görev oluşturur, ekip içinden atar ve günceller', async () => {
+    it('MEMBER görev oluşturur, proje üyelerine atar ve günceller', async () => {
       const res = await call('post', '/tasks', member, {
         title: 'Görev A',
         projectId: projectA,

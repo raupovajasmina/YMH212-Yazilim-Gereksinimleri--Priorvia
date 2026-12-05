@@ -26,7 +26,7 @@ export class TasksService {
   async create(dto: CreateTaskDto, creatorId: string) {
     const teamId = await this.membership.getTeamIdOfProject(dto.projectId);
     await this.membership.assertRole(creatorId, teamId, EDITOR_ROLES);
-    await this.assertAssigneeInTeam(dto.assigneeId, teamId);
+    await this.assertAssigneeInProject(dto.assigneeId, dto.projectId);
 
     const task = await this.prisma.task.create({
       data: {
@@ -62,7 +62,13 @@ export class TasksService {
   async update(id: string, dto: UpdateTaskDto, userId: string) {
     const teamId = await this.membership.getTeamIdOfTask(id);
     await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
-    await this.assertAssigneeInTeam(dto.assigneeId, teamId);
+    if (dto.assigneeId) {
+      const { projectId } = await this.prisma.task.findUniqueOrThrow({
+        where: { id },
+        select: { projectId: true },
+      });
+      await this.assertAssigneeInProject(dto.assigneeId, projectId);
+    }
 
     const updated = await this.prisma.task.update({
       where: { id },
@@ -98,15 +104,15 @@ export class TasksService {
     return { message: 'Gorev silindi.' };
   }
 
-  /** Görev yalnızca aynı ekibin bir üyesine atanabilir (değilse 400). */
-  private async assertAssigneeInTeam(
+  /** Görev yalnızca projenin üyelerinden birine atanabilir (değilse 400). */
+  private async assertAssigneeInProject(
     assigneeId: string | undefined,
-    teamId: string,
+    projectId: string,
   ) {
     if (!assigneeId) return;
-    if (!(await this.membership.isMember(assigneeId, teamId))) {
+    if (!(await this.membership.isProjectMember(assigneeId, projectId))) {
       throw new BadRequestException(
-        'Gorev yalnizca ayni takimin bir uyesine atanabilir.',
+        'Gorev yalnizca projenin uyelerinden birine atanabilir.',
       );
     }
   }
