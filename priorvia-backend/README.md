@@ -107,6 +107,31 @@ bu değerler dışındaki girdileri `400 Bad Request` ile reddeder.
 - **Öncelik:** `HIGH`, `MEDIUM`, `LOW`
 - **Ekip rolü:** `PM` (Proje Yöneticisi), `MEMBER` (Ekip Üyesi), `VIEWER` (Görüntüleyici). Ekibi kuran kullanıcı `PM` olur.
 
+## Veri modeli
+
+```mermaid
+erDiagram
+  User ||--o{ TeamMember : "üyelik"
+  Team ||--o{ TeamMember : "üyeler (rol: PM/MEMBER/VIEWER)"
+  Team ||--o{ Project : "projeler"
+  Project ||--o{ ProjectMember : "proje üyeleri"
+  User ||--o{ ProjectMember : ""
+  Project ||--o{ Task : "görevler"
+  User |o--o{ Task : "atanan (assignee)"
+  User ||--o{ Task : "oluşturan (creator)"
+  Team ||--o{ ActivityLog : "aktivite akışı"
+```
+
+| Model           | Açıklama                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| `User`          | Kullanıcı; şifre bcrypt hash'i olarak saklanır.                                                         |
+| `Team`          | Ekip. Yetkilendirmenin temel birimi.                                                                    |
+| `TeamMember`    | Kullanıcının ekipteki rolü (`PM`, `MEMBER`, `VIEWER`) ve katılım tarihi (`joinedAt`).                   |
+| `Project`       | Ekibe ait proje: ad, açıklama, renk, bitiş tarihi, bütçe.                                               |
+| `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.       |
+| `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi. |
+| `ActivityLog`   | Ekip aktivite akışı kayıtları.                                                                          |
+
 ## API uç noktaları
 
 `/health`, `/auth/register` ve `/auth/login` dışındaki tüm uç noktalar
@@ -143,9 +168,12 @@ olmayan kayıt `404 Not Found` alır.
 Ek kurallar:
 
 - Ekibin son PM'i çıkarılamaz ve rolü düşürülemez (`409 Conflict`).
-- Görev (`assigneeId`) yalnızca aynı ekibin bir üyesine atanabilir; aksi hâlde `400 Bad Request`.
-- Proje üyeleri (`memberIds`) ekibin üyelerinden seçilir; erişim yine ekip bazlıdır. Ekipten çıkarılan
-  kullanıcı ekibin projelerinden de çıkarılır ve görev atamaları boşaltılır.
+- Proje üyeleri (`memberIds`) ekibin üyelerinden seçilir; projeyi oluşturan kişi otomatik olarak üye olur.
+  Erişim ekip bazlıdır: ekibin her üyesi ekibin tüm projelerini görür.
+- Görev (`assigneeId`) yalnızca o projenin üyelerinden birine atanabilir; aksi hâlde `400 Bad Request`.
+  Projeden veya ekipten çıkarılan kişinin görev atamaları boşaltılır.
+- `PATCH /projects/:id`: gönderilmeyen alan değişmez; `null` gönderilen `description` ve `deadline`
+  silinir, `color` `blue`'ya, `budget` `0`'a döner. `name` silinemez.
 - `VIEWER` okuyabilir ama görev ve proje oluşturamaz, görev güncelleyemez veya silemez.
 
 ## WebSocket
