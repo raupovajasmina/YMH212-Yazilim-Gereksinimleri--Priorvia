@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', function() {
   logoutBtns.forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
+      if (socket) socket.disconnect();
       clearSession();
       window.location.href = 'homePage.html';
     });
@@ -135,6 +136,7 @@ function loadProjects() {
       if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
       projects = list.map(mapProject);
       refreshProjectViews();
+      joinLiveProjects();
       return loadTasks();
     })
     .catch(function(err) { showSaveBar(err.message); });
@@ -232,6 +234,104 @@ function refreshTaskViews() {
   if (typeof renderDashChart === 'function') renderDashChart();
 }
 
+/* ── CANLI GÜNCELLEME (Socket.IO) ─────────────────
+   Pano açılınca token ile bağlanılır (handshake auth.token) ve aktif ekibin
+   her projesi için 'join:project' gönderilir. Başka bir kullanıcının görev
+   değişiklikleri (task:created / task:updated / task:deleted) sayfa
+   yenilenmeden panoya yansır. Bağlantı ya da odaya katılma hatası
+   #liveBanner'da gösterilir. */
+var SOCKET_URL = API_BASE.replace(/\/api\/?$/, '');
+var socket = null;
+var liveConnectedOnce = false;
+
+function setLiveBanner(msg) {
+  var el = document.getElementById('liveBanner');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+/** İstemci kütüphanesini backend'den yükler; sürümü sunucuyla her zaman aynıdır. */
+function loadSocketClient() {
+  if (window.io) return Promise.resolve();
+  return new Promise(function(resolve, reject) {
+    var s = document.createElement('script');
+    s.src = SOCKET_URL + '/socket.io/socket.io.js';
+    s.onload = function() { resolve(); };
+    s.onerror = function() {
+      reject(new Error('Canlı güncelleme istemcisi yüklenemedi (' + SOCKET_URL + '). Backend çalışıyor mu? Değişiklikler sayfa yenilenince görünür.'));
+    };
+    document.head.appendChild(s);
+  });
+}
+
+function connectLive() {
+  if (socket || !getToken()) return;
+  loadSocketClient()
+    .then(function() {
+      if (socket) return;
+      socket = io(SOCKET_URL, { auth: { token: getToken() } });
+
+      socket.on('connect', function() {
+        setLiveBanner('');
+        joinLiveProjects();
+        /* Bağlantı koptuysa arada kaçan değişiklikleri al */
+        if (liveConnectedOnce) loadTasks();
+        liveConnectedOnce = true;
+      });
+      socket.on('connect_error', function(err) {
+        setLiveBanner('Canlı güncelleme bağlantısı kurulamadı: ' + err.message +
+          ' Diğer üyelerin değişiklikleri sayfa yenilenince görünür.');
+      });
+      socket.on('disconnect', function(reason) {
+        if (reason === 'io client disconnect') return;
+        setLiveBanner('Canlı güncelleme bağlantısı koptu, yeniden bağlanılıyor...');
+      });
+      socket.on('join:error', function(data) {
+        var p = projects.find(function(x){ return x.id === data.projectId; });
+        setLiveBanner((p ? '"' + p.name + '"' : 'Bir proje') +
+          ' için canlı güncellemeye katılınamadı: ' + data.message);
+      });
+
+      socket.on('task:created', onLiveTask);
+      socket.on('task:updated', onLiveTask);
+      socket.on('task:deleted', function(data) {
+        if (!tasks.some(function(t){ return t.id === data.id; })) return;
+        removeTaskLocal(data.id);
+        refreshTaskViews();
+      });
+
+      /* Rol değişince / ekipten çıkarılınca sunucu bizi o ekibin odalarından
+         çıkarır: ekipleri yeniden yükle (roller, düğmeler ve odalar yenilenir). */
+      socket.on('membership:changed', function() {
+        showSaveBar('Ekipteki rolünüz değişti.');
+        loadTeams(currentTeam && currentTeam.id);
+      });
+      socket.on('membership:removed', function() {
+        showSaveBar('Bir ekipten çıkarıldınız.');
+        loadTeams();
+      });
+      socket.on('auth:expired', function() {
+        setLiveBanner('Oturum süresi doldu, giriş sayfasına yönlendiriliyorsunuz...');
+        setTimeout(handleUnauthorized, 2500);
+      });
+    })
+    .catch(function(err) { setLiveBanner(err.message); });
+}
+
+/** Aktif ekibin projelerinin odalarına katılır (zaten katılınmış odada etkisizdir). */
+function joinLiveProjects() {
+  if (!socket || !socket.connected) return;
+  projects.forEach(function(p) { socket.emit('join:project', p.id); });
+}
+
+/** task:created / task:updated: yalnızca aktif ekibin projelerindeki görevler işlenir. */
+function onLiveTask(apiTask) {
+  if (!projects.some(function(p){ return p.id === apiTask.projectId; })) return;
+  upsertTask(apiTask);
+  refreshTaskViews();
+}
+
 function refreshProjectViews() {
   renderProjects();
   populateProjectDropdown('');
@@ -327,6 +427,7 @@ document.addEventListener('DOMContentLoaded', function() {
   /* Aktivite zamanlarını ("5 dk önce") dakikada bir tazele */
   setInterval(renderActivity, 60 * 1000);
   loadTeams();
+  connectLive();
 });
 
 /* ── THEME ────────────────────────────────────── */

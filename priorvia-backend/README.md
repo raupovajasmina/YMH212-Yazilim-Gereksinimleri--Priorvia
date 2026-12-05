@@ -55,8 +55,8 @@ curl http://localhost:4000/api/health    # {"status":"ok"}
 
 Arayüz için `YMH212-Yazilim-Gereksinimleri--Priorvia/homePage.html` dosyasını Live Server ile
 açın. Açılan adres `.env`'deki `FRONTEND_URL` ile aynı olmalıdır (`localhost` ve `127.0.0.1`
-farklı köken sayılır). Arayüzdeki `dashboard.js` API adresi olarak `http://localhost:4000/api`
-kullanır.
+farklı köken sayılır). Arayüz API adresi olarak `http://localhost:4000/api` kullanır (`api.js`);
+canlı güncelleme için Socket.IO istemcisini de backend'den (`/socket.io/socket.io.js`) yükler.
 
 ## Test ve kod kalitesi
 

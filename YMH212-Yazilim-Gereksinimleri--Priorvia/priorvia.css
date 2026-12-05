@@ -3620,3 +3620,8 @@ body.dark-mode .db-overdue-badge {
 body:not([data-role="pm"]) .requires-pm { display: none !important; }
 body[data-role="viewer"] .requires-editor,
 body:not([data-role]) .requires-editor { display: none !important; }
+
+/* Canlı güncelleme uyarısı (dashboard.js: setLiveBanner) */
+.db-live-banner { margin: 12px 28px 0; padding: 10px 14px; border-radius: 10px; background: #fef3c7; color: #92400e; font-size: 13px; border: 1px solid #fde68a; }
+.db-live-banner[hidden] { display: none; }
+body.dark-mode .db-live-banner { background: rgba(245, 158, 11, 0.12); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); }
