@@ -1,13 +1,21 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { MembershipService } from '../membership/membership.service';
+import { TeamRole } from '../common/domain.constants';
 import { publicUserSelect } from '../common/public-user.select';
 import { CreateProjectDto } from './dto/project.dto';
 
 @Injectable()
 export class ProjectsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private membership: MembershipService,
+  ) {}
 
+  /** Ekibin herhangi bir üyesi proje oluşturabilir. */
   async create(dto: CreateProjectDto, userId: string) {
+    await this.membership.assertMember(userId, dto.teamId);
+
     const project = await this.prisma.project.create({
       data: dto,
       include: { team: true },
@@ -24,7 +32,9 @@ export class ProjectsService {
     return project;
   }
 
-  async findByTeam(teamId: string) {
+  async findByTeam(teamId: string, userId: string) {
+    await this.membership.assertMember(userId, teamId);
+
     return this.prisma.project.findMany({
       where: { teamId },
       include: { tasks: true },
@@ -32,7 +42,10 @@ export class ProjectsService {
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId: string) {
+    const teamId = await this.membership.getTeamIdOfProject(id);
+    await this.membership.assertMember(userId, teamId);
+
     const project = await this.prisma.project.findUnique({
       where: { id },
       include: {
@@ -48,9 +61,11 @@ export class ProjectsService {
     return project;
   }
 
+  /** Projeyi yalnızca ekibin PM'i silebilir. */
   async remove(id: string, userId: string) {
     const project = await this.prisma.project.findUnique({ where: { id } });
     if (!project) throw new NotFoundException('Proje bulunamadi.');
+    await this.membership.assertRole(userId, project.teamId, [TeamRole.PM]);
     await this.prisma.project.delete({ where: { id } });
     await this.prisma.activityLog.create({
       data: {

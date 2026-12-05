@@ -24,13 +24,13 @@ export class ProjectsController {
   }
 
   @Get('team/:teamId')
-  findByTeam(@Param('teamId') teamId: string) {
-    return this.projectsService.findByTeam(teamId);
+  findByTeam(@Param('teamId') teamId: string, @CurrentUser() user: AuthUser) {
+    return this.projectsService.findByTeam(teamId, user.id);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.projectsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.projectsService.findOne(id, user.id);
   }
 
   @Delete(':id')
