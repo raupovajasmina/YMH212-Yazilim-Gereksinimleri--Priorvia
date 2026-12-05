@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -15,7 +19,11 @@ export class TeamsService {
     });
 
     await this.prisma.activityLog.create({
-      data: { action: `"${name}" takimi olusturuldu`, userId: ownerId, teamId: team.id },
+      data: {
+        action: `"${name}" takimi olusturuldu`,
+        userId: ownerId,
+        teamId: team.id,
+      },
     });
 
     return team;
@@ -29,7 +37,9 @@ export class TeamsService {
   }
 
   async inviteMember(teamId: string, inviteeEmail: string, inviterId: string) {
-    const user = await this.prisma.user.findUnique({ where: { email: inviteeEmail } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: inviteeEmail },
+    });
     if (!user) throw new NotFoundException('Kullanici bulunamadi.');
 
     const existing = await this.prisma.teamMember.findUnique({

@@ -13,7 +13,11 @@ export class ProjectsService {
     });
 
     await this.prisma.activityLog.create({
-      data: { action: `"${project.name}" projesi olusturuldu`, userId, teamId: dto.teamId },
+      data: {
+        action: `"${project.name}" projesi olusturuldu`,
+        userId,
+        teamId: dto.teamId,
+      },
     });
 
     return project;
@@ -41,7 +45,11 @@ export class ProjectsService {
     if (!project) throw new NotFoundException('Proje bulunamadi.');
     await this.prisma.project.delete({ where: { id } });
     await this.prisma.activityLog.create({
-      data: { action: `"${project.name}" projesi silindi`, userId, teamId: project.teamId },
+      data: {
+        action: `"${project.name}" projesi silindi`,
+        userId,
+        teamId: project.teamId,
+      },
     });
     return { message: 'Proje silindi.' };
   }

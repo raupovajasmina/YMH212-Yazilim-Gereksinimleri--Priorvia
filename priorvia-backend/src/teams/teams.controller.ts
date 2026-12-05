@@ -1,4 +1,13 @@
-import { Controller, Get, Post, Delete, Body, Param, UseGuards, Request } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  UseGuards,
+  Request,
+} from '@nestjs/common';
 import { TeamsService } from './teams.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
@@ -18,7 +27,11 @@ export class TeamsController {
   }
 
   @Post(':id/invite')
-  invite(@Param('id') teamId: string, @Body('email') email: string, @Request() req) {
+  invite(
+    @Param('id') teamId: string,
+    @Body('email') email: string,
+    @Request() req,
+  ) {
     return this.teamsService.inviteMember(teamId, email, req.user.id);
   }
 

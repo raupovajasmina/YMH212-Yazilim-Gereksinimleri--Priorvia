@@ -43,10 +43,14 @@ export class StatsService {
 
     const [total, done] = await Promise.all([
       this.prisma.task.count({ where: { projectId: { in: projectIds } } }),
-      this.prisma.task.count({ where: { projectId: { in: projectIds }, status: 'DONE' } }),
+      this.prisma.task.count({
+        where: { projectId: { in: projectIds }, status: 'DONE' },
+      }),
     ]);
 
-    const memberCount = await this.prisma.teamMember.count({ where: { teamId } });
+    const memberCount = await this.prisma.teamMember.count({
+      where: { teamId },
+    });
 
     return {
       totalTasks: total,
