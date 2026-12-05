@@ -9,6 +9,7 @@ import {
   Request,
 } from '@nestjs/common';
 import { TeamsService } from './teams.service';
+import { CreateTeamDto, InviteMemberDto } from './dto/team.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 @UseGuards(JwtAuthGuard)
@@ -17,8 +18,8 @@ export class TeamsController {
   constructor(private teamsService: TeamsService) {}
 
   @Post()
-  create(@Body('name') name: string, @Request() req) {
-    return this.teamsService.create(name, req.user.id);
+  create(@Body() dto: CreateTeamDto, @Request() req) {
+    return this.teamsService.create(dto.name, req.user.id);
   }
 
   @Get('my')
@@ -29,10 +30,10 @@ export class TeamsController {
   @Post(':id/invite')
   invite(
     @Param('id') teamId: string,
-    @Body('email') email: string,
+    @Body() dto: InviteMemberDto,
     @Request() req,
   ) {
-    return this.teamsService.inviteMember(teamId, email, req.user.id);
+    return this.teamsService.inviteMember(teamId, dto.email, req.user.id);
   }
 
   @Delete(':teamId/members/:userId')
