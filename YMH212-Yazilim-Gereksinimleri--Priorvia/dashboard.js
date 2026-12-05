@@ -253,7 +253,9 @@ function refreshTaskViews() {
    Pano açılınca token ile bağlanılır (handshake auth.token) ve aktif ekibin
    her projesi için 'join:project' gönderilir. Başka bir kullanıcının görev
    değişiklikleri (task:created / task:updated / task:deleted) sayfa
-   yenilenmeden panoya yansır. Bağlantı ya da odaya katılma hatası
+   yenilenmeden panoya yansır. Bağlantı ekip odalarına (team:<id>) otomatik
+   katılır: yeni/değişen/silinen projeler ve ekip üyeliği değişiklikleri de
+   canlı gelir; yeni projenin odasına hemen 'join:project' gönderilir. Bağlantı ya da odaya katılma hatası
    #liveBanner'da gösterilir. */
 var SOCKET_URL = API_BASE.replace(/\/api\/?$/, '');
 var socket = null;
@@ -326,6 +328,42 @@ function connectLive() {
         showSaveBar('Bir ekipten çıkarıldınız.');
         loadTeams();
       });
+      socket.on('membership:added', function() {
+        showSaveBar('Yeni bir ekibe eklendiniz.');
+        loadTeams(currentTeam && currentTeam.id);
+      });
+
+      /* Ekip odası (team:<id>): bağlanınca sunucu otomatik katar. */
+      socket.on('project:created', function(p) {
+        if (!isCurrentTeam(p.teamId)) return;
+        if (!projects.some(function(x){ return x.id === p.id; })) {
+          projects.unshift(mapProject(p));
+        }
+        refreshProjectViews();
+        socket.emit('join:project', p.id);
+        loadProjectTasks(p.id); /* katılmadan önce eklenmiş görev olabilir */
+      });
+      socket.on('project:updated', function(p) {
+        if (!isCurrentTeam(p.teamId)) return;
+        var i = projects.findIndex(function(x){ return x.id === p.id; });
+        if (i === -1) projects.unshift(mapProject(p)); else projects[i] = mapProject(p);
+        refreshProjectViews();
+        loadProjectTasks(p.id); /* projeden çıkan üyelerin görev atamaları boşalmış olabilir */
+      });
+      socket.on('project:deleted', function(data) {
+        if (!isCurrentTeam(data.teamId)) return;
+        projects = projects.filter(function(x){ return x.id !== data.id; });
+        tasks = tasks.filter(function(t){ return t.projectId !== data.id; });
+        if (dashSelectedProject === data.id) dashSelectedProject = '';
+        refreshProjectViews();
+        refreshTaskViews();
+      });
+      /* Ekip üyeleri değişti: üye listesi, roller ve proje üyelikleri yeniden yüklenir */
+      ['member:added', 'member:removed', 'member:updated'].forEach(function(ev) {
+        socket.on(ev, function(data) {
+          if (isCurrentTeam(data.teamId)) loadTeams(currentTeam.id);
+        });
+      });
       socket.on('auth:expired', function() {
         setLiveBanner('Oturum süresi doldu, giriş sayfasına yönlendiriliyorsunuz...');
         setTimeout(handleUnauthorized, 2500);
@@ -338,6 +376,22 @@ function connectLive() {
 function joinLiveProjects() {
   if (!socket || !socket.connected) return;
   projects.forEach(function(p) { socket.emit('join:project', p.id); });
+}
+
+function isCurrentTeam(teamId) {
+  return !!currentTeam && currentTeam.id === teamId;
+}
+
+/** Tek projenin görevlerini yükleyip listeye ekler/günceller. */
+function loadProjectTasks(projectId) {
+  var teamId = currentTeam && currentTeam.id;
+  return apiRequest('GET', '/tasks/project/' + projectId)
+    .then(function(list) {
+      if (!isCurrentTeam(teamId)) return;
+      list.forEach(upsertTask);
+      refreshTaskViews();
+    })
+    .catch(function(err) { showSaveBar(err.message); });
 }
 
 /** task:created / task:updated: yalnızca aktif ekibin projelerindeki görevler işlenir. */
