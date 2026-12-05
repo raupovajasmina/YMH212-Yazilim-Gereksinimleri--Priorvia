@@ -43,10 +43,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
 /* ── STATE ──────────────────────────────────────────
    Sunucudan gelen veriler: ekipler, üyeler, projeler, görevler, istatistikler,
-   aktivite akışı (backend + Socket.IO).
+   aktivite akışı, bildirimler (backend + Socket.IO).
 
    YALNIZCA BU TARAYICIDA (localStorage) — backend henüz desteklemiyor:
-   - Bildirimler ............ 'priorvia_notifs'            (bkz. NOTIFICATIONS)
    - Arşiv (PM onayı) ....... 'priorvia_archive'           (Aşama 4'te backend'e taşınacak)
    - Kapatılan uyarılar ..... 'priorvia_dismissed_alerts'  (bkz. ALERTS)
    - Görev ilerleme yüzdesi . 'priorvia_task_progress'     (bkz. GÖREVLER)
@@ -62,7 +61,7 @@ var activities  = [];   /* aktif ekibin aktivite akışı — backend'den (GET /
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
 var projects    = [];   /* aktif ekibin projeleri — backend'den (GET /projects/team/:teamId) */
 var archived    = JSON.parse(localStorage.getItem('priorvia_archive')  || '[]');
-var notifications = JSON.parse(localStorage.getItem('priorvia_notifs')  || '[]');
+var notifications = [];   /* kendi bildirimlerim — backend'den (GET /notifications) */
 var dragId      = null;
 var editId      = null;
 var calDate     = new Date();
@@ -305,7 +304,7 @@ function connectLive() {
         setLiveBanner('');
         joinLiveProjects();
         /* Bağlantı koptuysa arada kaçan değişiklikleri al */
-        if (liveConnectedOnce) loadTasks();
+        if (liveConnectedOnce) { loadTasks(); loadNotifications(); }
         liveConnectedOnce = true;
       });
       socket.on('connect_error', function(err) {
@@ -322,6 +321,7 @@ function connectLive() {
           ' için canlı güncellemeye katılınamadı: ' + data.message);
       });
 
+      socket.on('notification:new', onLiveNotification);
       socket.on('task:created', onLiveTask);
       socket.on('task:updated', onLiveTask);
       socket.on('task:deleted', function(data) {
@@ -508,6 +508,7 @@ document.addEventListener('DOMContentLoaded', function() {
   /* Aktivite zamanlarını ("5 dk önce") dakikada bir tazele */
   setInterval(renderActivity, 60 * 1000);
   loadTeams();
+  loadNotifications();
   connectLive();
 });
 
@@ -881,16 +882,11 @@ function saveTask() {
     .then(function(saved) {
       saveTaskProgress(saved.id, status === 'inprogress' ? progress : 0);
       upsertTask(saved);
-      /* Bildirimler backend'de yok: yerel (bkz. addNotif) */
       if (isEdit) {
-        addNotif('Görev güncellendi: ' + title, 'update');
         showSaveBar('Görev güncellendi.');
       } else {
-        addNotif('Yeni görev oluşturuldu: ' + title, 'new');
         showSaveBar('Görev oluşturuldu.');
       }
-      /* Aşama 4: PM onay akışı (pending_approval) gelene kadar "tamamlandı" doğrudan DONE */
-      if (status === 'done') addNotif('"' + title + '" tamamlandı', 'warn');
       refreshTaskViews();
       closeDrawer();
     })
@@ -915,7 +911,6 @@ function archiveTask(id) {
   archived.push(archivedTask);
   removeTaskLocal(id);
 
-  addNotif('"' + task.title + '" PM tarafından onaylanarak arşive taşındı', 'archive');
 
   localStorage.setItem('priorvia_archive', JSON.stringify(archived));
   refreshTaskViews();
@@ -1052,7 +1047,6 @@ function saveProject() {
       if (editProjId) {
         showSaveBar('Proje güncellendi.');
       } else {
-        addNotif('Yeni proje oluşturuldu: ' + name, 'new');
         showSaveBar('Proje oluşturuldu.');
       }
       closeProjectDrawer();
@@ -1247,62 +1241,79 @@ function renderMyTasks() {
   html += '</div>';
   list.innerHTML = html;
 }
-/* ── NOTIFICATIONS ──────────────────────────────────
-   [YEREL] Bildirimler backend'de yok: yalnızca bu tarayıcıda, yalnızca bu
-   kullanıcının kendi işlemlerinden üretilir ('priorvia_notifs'). Diğer
-   üyelerin değişiklikleri pano ve aktivite akışında canlı görünür. */
-function addNotif(text, type) {
-  notifications.unshift({
-    id: Date.now().toString(),
-    text: text,
-    type: type || 'info',
-    time: Date.now(),
-    read: false
-  });
-  if (notifications.length > 50) notifications.pop();
-  localStorage.setItem('priorvia_notifs', JSON.stringify(notifications));
-  updateNotifBadge();
+/* ── NOTIFICATIONS (backend) ─────────────────────────
+   GET /notifications ile yüklenir; yenileri socket'ten 'notification:new' ile
+   gelir (kişisel "user:<id>" odası). Okundu/sil işlemleri backend'de yapılır.
+   Bildirim tercihleri (Ayarlar) [YEREL] kalır ve henüz bildirim üretimini
+   etkilemez. Yaklaşan/gecikmiş teslimler ayrıca "Uyarılar" panelindedir. */
+var NOTIF_UI_TYPE = { TASK_ASSIGNED: 'new', TASK_DUE_SOON: 'warn' };
+
+function mapNotification(n) {
+  return {
+    id:     n.id,
+    text:   n.message,
+    type:   NOTIF_UI_TYPE[n.type] || 'info',
+    time:   new Date(n.createdAt).getTime(),
+    read:   n.read,
+    taskId: n.taskId
+  };
 }
 
-function clearNotifs() {
-  notifications = [];
-  localStorage.setItem('priorvia_notifs', JSON.stringify(notifications));
+function loadNotifications() {
+  return apiRequest('GET', '/notifications')
+    .then(function(list) {
+      notifications = list.map(mapNotification);
+      refreshNotifViews();
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
+
+/** Socket'ten gelen yeni bildirim. */
+function onLiveNotification(n) {
+  if (notifications.some(function(x){ return x.id === n.id; })) return;
+  notifications.unshift(mapNotification(n));
+  refreshNotifViews();
+  showSaveBar('🔔 ' + n.message);
+}
+
+function refreshNotifViews() {
   updateNotifBadge();
   renderNotificationsFull();
+}
+
+/** "Tümünü okundu say": PATCH /notifications/read-all */
+function clearNotifs() {
+  apiRequest('PATCH', '/notifications/read-all')
+    .then(function() {
+      notifications.forEach(function(n){ n.read = true; });
+      refreshNotifViews();
+      showSaveBar('Tüm bildirimler okundu olarak işaretlendi.');
+    })
+    .catch(function(err) { showSaveBar(err.message); });
 }
 
 function markNotifRead(id) {
-  notifications = notifications.map(function(n){ return n.id===id ? Object.assign({},n,{read:true}) : n; });
-  localStorage.setItem('priorvia_notifs', JSON.stringify(notifications));
-  updateNotifBadge();
-  renderNotificationsFull();
+  var n = notifications.find(function(x){ return x.id === id; });
+  if (!n || n.read) return;
+  apiRequest('PATCH', '/notifications/' + id + '/read')
+    .then(function() { n.read = true; refreshNotifViews(); })
+    .catch(function(err) { showSaveBar(err.message); });
 }
 
 function updateNotifBadge() {
-  var today = new Date(); today.setHours(0,0,0,0);
-  var tomorrow = new Date(today); tomorrow.setDate(today.getDate()+1);
-  var urgent = tasks.filter(function(t){ return t.date && t.status !== 'done' && new Date(t.date) <= tomorrow; });
   var unread = notifications.filter(function(n){ return !n.read; }).length;
-  var total = urgent.length + unread;
 
-  setText('notifBadge', total > 0 ? total : 0);
+  setText('notifBadge', unread);
   var dot = document.getElementById('notifDot');
-  if (dot) dot.style.display = total > 0 ? 'block' : 'none';
-  setText('notifDropCount', total);
+  if (dot) dot.style.display = unread > 0 ? 'block' : 'none';
+  setText('notifDropCount', unread);
 
   var notifList = document.getElementById('notifList');
   if (!notifList) return;
 
-  var allNotifs = [];
-  urgent.forEach(function(t) {
-    var d = new Date(t.date); var today2 = new Date(); today2.setHours(0,0,0,0);
-    var ov = d < today2;
-    allNotifs.push({ text: (ov ? '⚠ Gecikmiş: ' : '⏰ Yaklaşan: ') + t.title, type: ov ? 'warn' : 'info', time: Date.now() });
-  });
-  notifications.filter(function(n){ return !n.read; }).slice(0,5).forEach(function(n){ allNotifs.push(n); });
-
-  if (allNotifs.length === 0) {
-    notifList.innerHTML = '<p class="db-empty-sm">Henüz bildirim yok.</p>';
+  var unreadList = notifications.filter(function(n){ return !n.read; });
+  if (unreadList.length === 0) {
+    notifList.innerHTML = '<p class="db-empty-sm">Okunmamış bildirim yok.</p>';
     return;
   }
 
@@ -1314,11 +1325,10 @@ function updateNotifBadge() {
     info:    { icon: 'ℹ', cls: 'db-ni-blue' }
   };
 
-  notifList.innerHTML = allNotifs.slice(0,8).map(function(n) {
+  notifList.innerHTML = unreadList.slice(0,8).map(function(n) {
     var ti = typeIcon[n.type] || typeIcon.info;
-    var isComment = n.text && n.text.indexOf('yorum') !== -1;
-    return '<div class="db-notif-item unread' + (isComment ? ' db-notif-comment' : '') + '">' +
-      '<div class="db-notif-icon ' + ti.cls + '">' + (isComment ? '💬' : ti.icon) + '</div>' +
+    return '<div class="db-notif-item unread" onclick="markNotifRead(\'' + escHtml(n.id) + '\')">' +
+      '<div class="db-notif-icon ' + ti.cls + '">' + ti.icon + '</div>' +
       '<div><div class="db-notif-title">' + escHtml(n.text) + '</div>' +
       '<div class="db-notif-time">' + timeAgo(n.time) + '</div></div></div>';
   }).join('');
@@ -1328,26 +1338,14 @@ function renderNotificationsFull() {
   var list = document.getElementById('notifFullList');
   if (!list) return;
 
-  var today = new Date(); today.setHours(0,0,0,0);
-  var tomorrow = new Date(today); tomorrow.setDate(today.getDate()+1);
-  var urgentTasks = tasks.filter(function(t){ return t.date && t.status !== 'done' && new Date(t.date) <= tomorrow; });
-
-  var allNotifs = [];
-  urgentTasks.forEach(function(t) {
-    var d = new Date(t.date); var tod = new Date(); tod.setHours(0,0,0,0);
-    var ov = d < tod;
-    allNotifs.push({ id: 'task_' + t.id, text: (ov ? 'Gecikmiş görev: ' : 'Yaklaşan teslim: ') + t.title + ' — ' + formatDate(d), type: ov?'warn':'info', time: Date.now(), read: false, _system: true });
-  });
-  notifications.forEach(function(n){ allNotifs.push(n); });
-
-  if (allNotifs.length === 0) {
+  if (notifications.length === 0) {
     list.innerHTML = '<div class="db-empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><p>Bildirim yok.</p></div>';
     return;
   }
 
   var typeIcon  = { new:'✦', update:'✎', warn:'⚠', archive:'▦', info:'ℹ' };
   var typeCls   = { new:'db-ni-green', update:'db-ni-blue', warn:'db-ni-orange', archive:'db-ni-purple', info:'db-ni-blue' };
-  var typeLabel = { new:'Yeni', update:'Güncelleme', warn:'Uyarı', archive:'Arşiv', info:'Bilgi' };
+  var typeLabel = { new:'Atama', update:'Güncelleme', warn:'Teslim', archive:'Arşiv', info:'Bilgi' };
 
   var toolbar = '<div class="db-notif-toolbar" id="notifToolbar">' +
     '<label class="db-notif-select-all">' +
@@ -1361,17 +1359,14 @@ function renderNotificationsFull() {
     '</button>' +
   '</div>';
 
-  var rows = allNotifs.map(function(n) {
+  var rows = notifications.map(function(n) {
     var ti = typeIcon[n.type] || 'ℹ';
     var tc = typeCls[n.type] || 'db-ni-blue';
     var tl = typeLabel[n.type] || 'Bilgi';
-    var isDeletable = !n._system; /* sistem (görev tarih) bildirimlerini silinemez yap */
     return '<div class="db-notif-full-row' + (n.read?'':' unread') + '" data-id="' + escHtml(n.id) + '">' +
-      (isDeletable
-        ? '<label class="db-notif-cb-wrap" onclick="event.stopPropagation()">' +
-            '<input type="checkbox" class="db-notif-cb" value="' + escHtml(n.id) + '" onchange="onNotifCbChange()" />' +
-          '</label>'
-        : '<div style="width:24px;flex-shrink:0"></div>') +
+      '<label class="db-notif-cb-wrap" onclick="event.stopPropagation()">' +
+        '<input type="checkbox" class="db-notif-cb" value="' + escHtml(n.id) + '" onchange="onNotifCbChange()" />' +
+      '</label>' +
       '<div class="db-notif-icon ' + tc + '" style="width:36px;height:36px;font-size:16px">' + ti + '</div>' +
       '<div style="flex:1" onclick="markNotifRead(\'' + escHtml(n.id) + '\')">' +
         '<div class="db-notif-title">' + escHtml(n.text) + '</div>' +
@@ -1381,11 +1376,9 @@ function renderNotificationsFull() {
         '</div>' +
       '</div>' +
       (!n.read ? '<div class="db-unread-dot"></div>' : '') +
-      (isDeletable
-        ? '<button class="db-notif-del-btn" title="Sil" onclick="event.stopPropagation();deleteSingleNotif(\'' + escHtml(n.id) + '\')">' +
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
-          '</button>'
-        : '') +
+      '<button class="db-notif-del-btn" title="Sil" onclick="event.stopPropagation();deleteSingleNotif(\'' + escHtml(n.id) + '\')">' +
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+      '</button>' +
     '</div>';
   }).join('');
 
@@ -1409,23 +1402,30 @@ function toggleSelectAllNotifs(masterCb) {
   onNotifCbChange();
 }
 
+function deleteNotifications(ids) {
+  return Promise.all(ids.map(function(id) {
+    return apiRequest('DELETE', '/notifications/' + id).then(function() { return id; });
+  }))
+    .then(function(deleted) {
+      notifications = notifications.filter(function(n){ return deleted.indexOf(n.id) === -1; });
+      refreshNotifViews();
+      return deleted.length;
+    });
+}
+
 function deleteSingleNotif(id) {
-  notifications = notifications.filter(function(n){ return n.id !== id; });
-  localStorage.setItem('priorvia_notifs', JSON.stringify(notifications));
-  updateNotifBadge();
-  renderNotificationsFull();
-  showSaveBar('Bildirim silindi.');
+  deleteNotifications([id])
+    .then(function() { showSaveBar('Bildirim silindi.'); })
+    .catch(function(err) { showSaveBar(err.message); loadNotifications(); });
 }
 
 function deleteSelectedNotifs() {
   var selected = Array.from(document.querySelectorAll('.db-notif-cb:checked')).map(function(cb){ return cb.value; });
   if (selected.length === 0) return;
   if (!confirm(selected.length + ' bildirim silinecek. Emin misiniz?')) return;
-  notifications = notifications.filter(function(n){ return selected.indexOf(n.id) === -1; });
-  localStorage.setItem('priorvia_notifs', JSON.stringify(notifications));
-  updateNotifBadge();
-  renderNotificationsFull();
-  showSaveBar(selected.length + ' bildirim silindi.');
+  deleteNotifications(selected)
+    .then(function(count) { showSaveBar(count + ' bildirim silindi.'); })
+    .catch(function(err) { showSaveBar(err.message); loadNotifications(); });
 }
 
 /* ── CALENDAR ───────────────────────────────────────
@@ -1641,8 +1641,6 @@ function onDrop(e, col) {
   apiRequest('PATCH', '/tasks/' + id, { status: STATUS_TO_API[col] })
     .then(function(updated) {
       upsertTask(updated);
-      /* Aşama 4: PM onayı (pending_approval) yok; şimdilik yalnızca bilgi bildirimi */
-      if (col === 'done') addNotif('"' + task.title + '" tamamlandı', 'warn');
       refreshTaskViews();
       showSaveBar('Görev taşındı.');
     })
@@ -1862,7 +1860,6 @@ function saveInvite() {
   btn.disabled = true;
   apiRequest('POST', '/teams/' + currentTeam.id + '/invite', { email: email, role: ROLE_TO_API[role] })
     .then(function(member) {
-      addNotif('"' + member.user.name + '" ekibe katıldı', 'new');
       closeInviteDrawer();
       showSaveBar('"' + member.user.name + '" ekibe eklendi.');
       return loadTeams(currentTeam.id);
@@ -2570,13 +2567,13 @@ function sttClearArchive() {
 
 function sttResetAll() {
   /* Yalnızca yerel veriler: görev/proje/ekip sunucuda, buradan silinmez */
-  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv, bildirimler) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
+  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
   ['priorvia_tasks','priorvia_projects','priorvia_team','priorvia_archive',
-   'priorvia_notifs','priorvia_activity'].forEach(function(k){
+   'priorvia_notifs','priorvia_activity'].forEach(function(k){ /* eski yerel anahtarlar */
     localStorage.removeItem(k);
   });
-  archived=[]; notifications=[];
-  loadTasks(); renderNotificationsFull(); renderArchive();
+  archived=[];
+  loadTasks(); renderArchive();
   showSaveBar('Yerel veriler sıfırlandı.');
 }
 
@@ -2865,7 +2862,6 @@ function openReviewModal(taskId) {
   document.getElementById('reviewModal').classList.add('open');
   document.getElementById('reviewOverlay').classList.add('open');
 
-  addNotif('"' + task.title + '" görevi ' + (profile.name || currentUser) + ' tarafından incelendi', 'update');
 
   setTimeout(function() { if (inp) inp.focus(); }, 300);
 }
@@ -3176,16 +3172,6 @@ function submitReviewComment() {
     inp.value = '';
     var charCount = document.getElementById('rvCharCount');
     if (charCount) charCount.textContent = '0 / 500';
-  }
-
-  var commenterName = profile.name || currentUser;
-  var taskOwner     = task.assignee || '';
-  var myName        = (profile.name || currentUser).toLowerCase().trim();
-
-  if (taskOwner && taskOwner.toLowerCase().trim() !== myName) {
-    addNotif('🗨 ' + commenterName + ', "' + task.title + '" görevine yorum ekledi — ' + text.substring(0, 40) + (text.length > 40 ? '...' : ''), 'update');
-  } else {
-    addNotif('"' + task.title + '" görevine yeni yorum: ' + text.substring(0, 40) + (text.length > 40 ? '...' : ''), 'update');
   }
 
   showSaveBar('Yorum eklendi.');

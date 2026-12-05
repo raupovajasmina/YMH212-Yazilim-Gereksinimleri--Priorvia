@@ -54,11 +54,6 @@ check(
   JSON.parse(w.localStorage.getItem('priorvia_myprofile')).name ===
     'Yeni Gorunen Ad',
 );
-w.addNotif('deneme', 'info');
-check(
-  'bildirim yerelde saklandı',
-  JSON.parse(w.localStorage.getItem('priorvia_notifs'))[0].text === 'deneme',
-);
 // yeniden yükleme sonrası rol ve kimlik hâlâ doğru
 const r = await loadPage('dashboard.html', ['api.js', 'dashboard.js'], {
   storage: Object.fromEntries(Object.entries({ ...w.localStorage })),
