@@ -11,6 +11,12 @@ export class TasksService {
   ) {}
 
   async create(dto: CreateTaskDto, creatorId: string) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: dto.projectId },
+      select: { teamId: true },
+    });
+    if (!project) throw new NotFoundException('Proje bulunamadi.');
+
     const task = await this.prisma.task.create({
       data: {
         ...dto,
@@ -22,9 +28,11 @@ export class TasksService {
 
     this.events.emitToProject(task.projectId, 'task:created', task);
 
-    await this.prisma.activityLog.create({
-      data: { action: `"${task.title}" gorevi olusturuldu`, userId: creatorId },
-    });
+    await this.logActivity(
+      `"${task.title}" gorevi olusturuldu`,
+      creatorId,
+      project.teamId,
+    );
 
     return task;
   }
@@ -38,7 +46,10 @@ export class TasksService {
   }
 
   async update(id: string, dto: UpdateTaskDto, userId: string) {
-    const task = await this.prisma.task.findUnique({ where: { id } });
+    const task = await this.prisma.task.findUnique({
+      where: { id },
+      include: { project: { select: { teamId: true } } },
+    });
     if (!task) throw new NotFoundException('Gorev bulunamadi.');
 
     const updated = await this.prisma.task.update({
@@ -53,28 +64,39 @@ export class TasksService {
     this.events.emitToProject(updated.projectId, 'task:updated', updated);
 
     if (dto.status) {
-      await this.prisma.activityLog.create({
-        data: {
-          action: `"${updated.title}" gorevi "${dto.status}" durumuna tasindi`,
-          userId,
-        },
-      });
+      await this.logActivity(
+        `"${updated.title}" gorevi "${dto.status}" durumuna tasindi`,
+        userId,
+        task.project.teamId,
+      );
     }
 
     return updated;
   }
 
   async remove(id: string, userId: string) {
-    const task = await this.prisma.task.findUnique({ where: { id } });
+    const task = await this.prisma.task.findUnique({
+      where: { id },
+      include: { project: { select: { teamId: true } } },
+    });
     if (!task) throw new NotFoundException('Gorev bulunamadi.');
 
     await this.prisma.task.delete({ where: { id } });
     this.events.emitToProject(task.projectId, 'task:deleted', { id });
 
-    await this.prisma.activityLog.create({
-      data: { action: `"${task.title}" gorevi silindi`, userId },
-    });
+    await this.logActivity(
+      `"${task.title}" gorevi silindi`,
+      userId,
+      task.project.teamId,
+    );
 
     return { message: 'Gorev silindi.' };
+  }
+
+  /** Görev olaylarını, ekip aktivite akışında görünmesi için ekibe bağlar. */
+  private async logActivity(action: string, userId: string, teamId: string) {
+    await this.prisma.activityLog.create({
+      data: { action, userId, teamId },
+    });
   }
 }
