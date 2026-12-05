@@ -5,7 +5,7 @@ import { getFrontendUrl } from './config/cors.config';
  * Uygulamanın ortak HTTP yapılandırması. main.ts ve e2e testleri aynı
  * ayarlarla (doğrulama, CORS, /api öneki) çalışsın diye tek yerde tutulur.
  */
-export function configureApp(app: INestApplication): INestApplication {
+export function configureApp<T extends INestApplication>(app: T): T {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.enableCors({ origin: getFrontendUrl() });
   app.setGlobalPrefix('api');

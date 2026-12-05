@@ -1,0 +1,455 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { Server } from 'node:http';
+import { AddressInfo } from 'node:net';
+import request, { Response } from 'supertest';
+import { App } from 'supertest/types';
+import { io, Socket as ClientSocket } from 'socket.io-client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
+import { WS_UNAUTHORIZED_MESSAGE } from '../src/events/events.gateway';
+
+type Method = 'get' | 'post' | 'patch' | 'delete';
+
+interface TestUser {
+  id: string;
+  name: string;
+  email: string;
+  token: string;
+}
+
+interface Entity {
+  id: string;
+}
+
+describe('Yetkilendirme ve güvenlik (e2e)', () => {
+  let app: INestApplication<App>;
+  let baseUrl: string;
+  /** Testler boyunca alınan her yanıtın gövdesi (şifre sızıntısı kontrolü için). */
+  const responses: { route: string; text: string }[] = [];
+  const sockets: ClientSocket[] = [];
+
+  // Ekip A: pm (PM), member (MEMBER), viewer (VIEWER). Ekip B: otherPm (PM).
+  let pm: TestUser;
+  let member: TestUser;
+  let viewer: TestUser;
+  let otherPm: TestUser;
+  let teamA: string;
+  let teamB: string;
+  let projectA: string;
+  let projectB: string;
+  let taskA: string;
+  let taskB: string;
+
+  async function call(
+    method: Method,
+    path: string,
+    user?: TestUser,
+    body?: object,
+  ): Promise<Response> {
+    let req = request(app.getHttpServer())[method]('/api' + path);
+    if (user) req = req.set('Authorization', `Bearer ${user.token}`);
+    const res = body ? await req.send(body) : await req;
+    responses.push({
+      route: `${method.toUpperCase()} ${path}`,
+      text: res.text,
+    });
+    return res;
+  }
+
+  function bodyOf<T>(res: Response): T {
+    return res.body as T;
+  }
+
+  async function register(name: string): Promise<TestUser> {
+    const email = `${name}-${Date.now()}@example.com`;
+    const res = await call('post', '/auth/register', undefined, {
+      name,
+      email,
+      password: 'secret123',
+    });
+    expect(res.status).toBe(201);
+    const { user, token } = bodyOf<{ user: Entity; token: string }>(res);
+    return { id: user.id, name, email, token };
+  }
+
+  function connect(token?: string): ClientSocket {
+    const socket = io(baseUrl, {
+      auth: token ? { token } : {},
+      transports: ['websocket'],
+      reconnection: false,
+      forceNew: true,
+    });
+    sockets.push(socket);
+    return socket;
+  }
+
+  function waitFor<T>(socket: ClientSocket, event: string): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`'${event}' olayı gelmedi`)),
+        3000,
+      );
+      socket.once(event, (data: T) => {
+        clearTimeout(timer);
+        resolve(data);
+      });
+    });
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = configureApp(moduleRef.createNestApplication());
+    await app.listen(0);
+    const server = app.getHttpServer() as unknown as Server;
+    const { port } = server.address() as AddressInfo;
+    baseUrl = `http://localhost:${port}`;
+
+    [pm, member, viewer, otherPm] = await Promise.all(
+      ['pm', 'member', 'viewer', 'otherpm'].map(register),
+    );
+  });
+
+  afterAll(async () => {
+    sockets.forEach((s) => s.disconnect());
+    await app.close();
+  });
+
+  describe('normal akışlar', () => {
+    it('ekibi kuran PM olur', async () => {
+      const res = await call('post', '/teams', pm, { name: 'Ekip A' });
+      expect(res.status).toBe(201);
+      const team = bodyOf<Entity & { members: { role: string }[] }>(res);
+      expect(team.members).toEqual([expect.objectContaining({ role: 'PM' })]);
+      teamA = team.id;
+
+      const resB = await call('post', '/teams', otherPm, { name: 'Ekip B' });
+      teamB = bodyOf<Entity>(resB).id;
+    });
+
+    it('PM üye davet eder (MEMBER) ve rol değiştirir (VIEWER)', async () => {
+      const inv = await call('post', `/teams/${teamA}/invite`, pm, {
+        email: member.email,
+      });
+      expect(inv.status).toBe(201);
+      expect(bodyOf<{ role: string }>(inv).role).toBe('MEMBER');
+
+      await call('post', `/teams/${teamA}/invite`, pm, { email: viewer.email });
+      const patch = await call(
+        'patch',
+        `/teams/${teamA}/members/${viewer.id}`,
+        pm,
+        { role: 'VIEWER' },
+      );
+      expect(patch.status).toBe(200);
+      expect(bodyOf<{ role: string }>(patch).role).toBe('VIEWER');
+    });
+
+    it('ekip üyesi proje oluşturur ve görür', async () => {
+      const res = await call('post', '/projects', member, {
+        name: 'Proje A',
+        teamId: teamA,
+      });
+      expect(res.status).toBe(201);
+      projectA = bodyOf<Entity>(res).id;
+
+      expect((await call('get', `/projects/${projectA}`, viewer)).status).toBe(
+        200,
+      );
+      expect(
+        (await call('get', `/projects/team/${teamA}`, viewer)).status,
+      ).toBe(200);
+
+      const resB = await call('post', '/projects', otherPm, {
+        name: 'Proje B',
+        teamId: teamB,
+      });
+      projectB = bodyOf<Entity>(resB).id;
+    });
+
+    it('MEMBER görev oluşturur, ekip içinden atar ve günceller', async () => {
+      const res = await call('post', '/tasks', member, {
+        title: 'Görev A',
+        projectId: projectA,
+        priority: 'HIGH',
+        assigneeId: member.id,
+      });
+      expect(res.status).toBe(201);
+      const task = bodyOf<Entity & { assignee: object }>(res);
+      expect(task.assignee).toEqual({
+        id: member.id,
+        name: member.name,
+        email: member.email,
+      });
+      taskA = task.id;
+
+      const upd = await call('patch', `/tasks/${taskA}`, member, {
+        status: 'IN_PROGRESS',
+        assigneeId: viewer.id,
+      });
+      expect(upd.status).toBe(200);
+
+      const resB = await call('post', '/tasks', otherPm, {
+        title: 'Görev B',
+        projectId: projectB,
+      });
+      taskB = bodyOf<Entity>(resB).id;
+    });
+
+    it('VIEWER görevleri, istatistikleri ve aktivite akışını okuyabilir', async () => {
+      const tasks = await call('get', `/tasks/project/${projectA}`, viewer);
+      expect(tasks.status).toBe(200);
+      expect(bodyOf<Entity[]>(tasks).map((t) => t.id)).toEqual([taskA]);
+
+      expect(
+        (await call('get', `/stats/project/${projectA}`, viewer)).status,
+      ).toBe(200);
+      expect((await call('get', `/stats/team/${teamA}`, viewer)).status).toBe(
+        200,
+      );
+      const act = await call('get', `/stats/team/${teamA}/activity`, viewer);
+      expect(act.status).toBe(200);
+      expect(bodyOf<{ action: string }[]>(act).map((a) => a.action)).toEqual(
+        expect.arrayContaining(['"Görev A" gorevi olusturuldu']),
+      );
+    });
+  });
+
+  describe('başka ekibin kaynaklarına erişim', () => {
+    it('başka ekibin görevlerini okuma → 403', async () => {
+      const res = await call('get', `/tasks/project/${projectB}`, pm);
+      expect(res.status).toBe(403);
+    });
+
+    it('başka ekibin görevini güncelleme/silme → 403', async () => {
+      expect(
+        (await call('patch', `/tasks/${taskB}`, pm, { title: 'x' })).status,
+      ).toBe(403);
+      expect((await call('delete', `/tasks/${taskB}`, pm)).status).toBe(403);
+    });
+
+    it('başka ekibin projesine, istatistiğine ve aktivitesine erişim → 403', async () => {
+      expect((await call('get', `/projects/${projectB}`, pm)).status).toBe(403);
+      expect((await call('get', `/projects/team/${teamB}`, pm)).status).toBe(
+        403,
+      );
+      expect(
+        (await call('post', '/projects', pm, { name: 'x', teamId: teamB }))
+          .status,
+      ).toBe(403);
+      expect((await call('get', `/stats/project/${projectB}`, pm)).status).toBe(
+        403,
+      );
+      expect((await call('get', `/stats/team/${teamB}`, pm)).status).toBe(403);
+      expect(
+        (await call('get', `/stats/team/${teamB}/activity`, pm)).status,
+      ).toBe(403);
+    });
+
+    it('olmayan kayıtlar → 404', async () => {
+      expect((await call('get', '/tasks/project/yok', pm)).status).toBe(404);
+      expect((await call('delete', '/tasks/yok', pm)).status).toBe(404);
+      expect(
+        (await call('post', '/teams/yok/invite', pm, { email: member.email }))
+          .status,
+      ).toBe(404);
+    });
+
+    it('token olmadan → 401', async () => {
+      expect((await call('get', `/tasks/project/${projectA}`)).status).toBe(
+        401,
+      );
+    });
+  });
+
+  describe('rol kuralları', () => {
+    it('VIEWER görev oluşturamaz, güncelleyemez, silemez → 403', async () => {
+      expect(
+        (
+          await call('post', '/tasks', viewer, {
+            title: 'x',
+            projectId: projectA,
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await call('patch', `/tasks/${taskA}`, viewer, { status: 'DONE' }))
+          .status,
+      ).toBe(403);
+      expect((await call('delete', `/tasks/${taskA}`, viewer)).status).toBe(
+        403,
+      );
+    });
+
+    it('PM olmayan davet edemez, rol değiştiremez, üye çıkaramaz → 403', async () => {
+      expect(
+        (
+          await call('post', `/teams/${teamA}/invite`, member, {
+            email: otherPm.email,
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (
+          await call('patch', `/teams/${teamA}/members/${viewer.id}`, member, {
+            role: 'MEMBER',
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await call('delete', `/teams/${teamA}/members/${viewer.id}`, member))
+          .status,
+      ).toBe(403);
+    });
+
+    it('PM olmayan projeyi silemez → 403', async () => {
+      expect(
+        (await call('delete', `/projects/${projectA}`, member)).status,
+      ).toBe(403);
+    });
+
+    it('geçersiz rol değeri → 400', async () => {
+      const res = await call(
+        'patch',
+        `/teams/${teamA}/members/${viewer.id}`,
+        pm,
+        { role: 'OWNER' },
+      );
+      expect(res.status).toBe(400);
+    });
+
+    it('son PM ekipten çıkarılamaz ve rolü düşürülemez → 409', async () => {
+      expect(
+        (await call('delete', `/teams/${teamA}/members/${pm.id}`, pm)).status,
+      ).toBe(409);
+      expect(
+        (
+          await call('patch', `/teams/${teamA}/members/${pm.id}`, pm, {
+            role: 'MEMBER',
+          })
+        ).status,
+      ).toBe(409);
+    });
+
+    it('ikinci bir PM varken PM rolü düşürülebilir', async () => {
+      const promote = await call(
+        'patch',
+        `/teams/${teamA}/members/${member.id}`,
+        pm,
+        { role: 'PM' },
+      );
+      expect(promote.status).toBe(200);
+      const demote = await call(
+        'patch',
+        `/teams/${teamA}/members/${member.id}`,
+        pm,
+        { role: 'MEMBER' },
+      );
+      expect(demote.status).toBe(200);
+      expect(bodyOf<{ role: string }>(demote).role).toBe('MEMBER');
+    });
+
+    it('başka ekipten kişiye görev atama → 400', async () => {
+      expect(
+        (
+          await call('post', '/tasks', member, {
+            title: 'x',
+            projectId: projectA,
+            assigneeId: otherPm.id,
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await call('patch', `/tasks/${taskA}`, member, {
+            assigneeId: otherPm.id,
+          })
+        ).status,
+      ).toBe(400);
+    });
+  });
+
+  describe('WebSocket', () => {
+    it('token olmadan bağlantı reddedilir', async () => {
+      const err = await waitFor<Error>(connect(), 'connect_error');
+      expect(err.message).toBe(WS_UNAUTHORIZED_MESSAGE);
+    });
+
+    it('geçersiz token ile bağlantı reddedilir', async () => {
+      const err = await waitFor<Error>(connect('gecersiz'), 'connect_error');
+      expect(err.message).toBe(WS_UNAUTHORIZED_MESSAGE);
+    });
+
+    it('üye olmayanın join:project isteği reddedilir', async () => {
+      const socket = connect(otherPm.token);
+      await waitFor(socket, 'connect');
+      const errored = waitFor<{ projectId: string }>(socket, 'join:error');
+      socket.emit('join:project', projectA);
+      expect((await errored).projectId).toBe(projectA);
+    });
+
+    it('üye odaya katılır ve görev olaylarını alır', async () => {
+      const socket = connect(viewer.token);
+      await waitFor(socket, 'connect');
+      const joined = waitFor<{ projectId: string }>(socket, 'joined');
+      socket.emit('join:project', projectA);
+      expect((await joined).projectId).toBe(projectA);
+
+      const created = waitFor<{ title: string }>(socket, 'task:created');
+      await call('post', '/tasks', member, {
+        title: 'Canlı görev',
+        projectId: projectA,
+      });
+      expect((await created).title).toBe('Canlı görev');
+    });
+  });
+
+  describe('silme akışları', () => {
+    it('MEMBER görevi, PM projeyi siler', async () => {
+      expect((await call('delete', `/tasks/${taskA}`, member)).status).toBe(
+        200,
+      );
+      expect((await call('delete', `/projects/${projectA}`, pm)).status).toBe(
+        200,
+      );
+    });
+
+    it('PM üyeyi ekipten çıkarır', async () => {
+      const res = await call(
+        'delete',
+        `/teams/${teamA}/members/${viewer.id}`,
+        pm,
+      );
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('şifre hash sızıntısı', () => {
+    it('kayıt ve giriş yanıtında password yok', async () => {
+      const res = await call('post', '/auth/login', undefined, {
+        email: pm.email,
+        password: 'secret123',
+      });
+      expect(res.status).toBe(201);
+      expect(Object.keys(bodyOf<{ user: object }>(res).user).sort()).toEqual([
+        'email',
+        'id',
+        'name',
+      ]);
+    });
+
+    it('ekip listesinde password yok', async () => {
+      const res = await call('get', '/teams/my', pm);
+      expect(res.status).toBe(200);
+      expect(res.text).not.toMatch(/password/i);
+    });
+
+    it('bu testlerde alınan hiçbir API yanıtında password yok', () => {
+      expect(responses.length).toBeGreaterThan(50);
+      const leaks = responses.filter((r) => /password/i.test(r.text));
+      expect(leaks.map((l) => l.route)).toEqual([]);
+    });
+  });
+});
