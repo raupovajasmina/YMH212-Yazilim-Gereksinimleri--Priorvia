@@ -460,7 +460,7 @@
           </div>
           <div class="mprf-form-body">
             <div class="db-fg"><label class="mprf-label">Ad Soyad <span style="color:#e53e3e">*</span></label><input type="text" id="mprfName" class="db-input" placeholder="Ad Soyad" /></div>
-            <div class="db-fg"><label class="mprf-label">E-posta</label><input type="email" id="mprfEmail" class="db-input" placeholder="ornek@email.com" /></div>
+            <div class="db-fg"><label class="mprf-label">E-posta</label><input type="email" id="mprfEmail" class="db-input" placeholder="ornek@email.com" readonly title="E-posta değiştirilemez (giriş adresiniz)" /></div>
             <div class="db-fg"><label class="mprf-label">Telefon</label><input type="tel" id="mprfPhone" class="db-input" placeholder="+90 555 000 00 00" /></div>
             <div class="db-fg"><label class="mprf-label">GitHub Linki</label><input type="url" id="mprfGithub" class="db-input" placeholder="https://github.com/kullaniciadi" /></div>
           </div>
@@ -540,7 +540,7 @@
               </div>
               <div class="db-fg">
                 <label class="stt-label">Rol</label>
-                <select id="sttRoleSelect" class="db-input">
+                <select id="sttRoleSelect" class="db-input" disabled title="Aktif ekipteki rolünüz; PM, Ekip sayfasından değiştirebilir">
                   <option value="pm">Proje Yöneticisi</option>
                   <option value="member">Ekip Üyesi</option>
                   <option value="viewer">Görüntüleyici</option>
@@ -548,7 +548,7 @@
               </div>
               <div class="db-fg">
                 <label class="stt-label">E-posta</label>
-                <input type="email" id="sttEmail" class="db-input" placeholder="ornek@email.com" />
+                <input type="email" id="sttEmail" class="db-input" placeholder="ornek@email.com" readonly title="E-posta değiştirilemez (giriş adresiniz)" />
               </div>
               <div class="db-fg">
                 <label class="stt-label">Telefon</label>
@@ -591,6 +591,7 @@
             </div>
           </div>
           <div class="stt-card-ft">
+            <p class="db-form-error" id="sttPwError" role="alert" style="margin-right:auto"></p>
             <button class="btn-primary" onclick="sttChangePassword()">Şifreyi Güncelle</button>
           </div>
         </div>
@@ -929,14 +930,26 @@
                 Temizle
               </button>
             </div>
-            <div class="stt-danger-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
+            <div class="stt-danger-row">
               <div>
-                <div class="stt-danger-title">Hesabı Sıfırla</div>
+                <div class="stt-danger-title">Yerel Verileri Sıfırla</div>
                 <div class="stt-danger-desc">Bu tarayıcıdaki eski yerel kayıtlar silinir. Sunucudaki görev, proje, ekip ve arşiv verileri etkilenmez.</div>
               </div>
               <button class="stt-danger-btn stt-danger-btn--hard" onclick="sttResetAll()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.93"/></svg>
                 Sıfırla
+              </button>
+            </div>
+            <div class="stt-danger-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
+              <div>
+                <div class="stt-danger-title">Hesabı Sil</div>
+                <div class="stt-danger-desc">Hesabınız kalıcı olarak silinir; atandığınız görevler atanmamış olur. Başka üyeleri olan bir ekibin tek PM'iyseniz önce PM rolünü devredin.</div>
+                <input type="password" id="sttDeletePw" class="db-input" placeholder="Şifreniz" autocomplete="current-password" style="margin-top:8px;max-width:240px" />
+                <p class="db-form-error" id="sttDeleteError" role="alert"></p>
+              </div>
+              <button class="stt-danger-btn stt-danger-btn--hard" onclick="sttDeleteAccount()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                Hesabı Sil
               </button>
             </div>
           </div>
@@ -1114,7 +1127,7 @@
           <div><div style="font-size:13px;color:var(--text-muted)">Profil bilgilerini düzenle</div></div>
         </div>
         <div class="db-fg"><label>Ad Soyad <span style="color:#e53e3e">*</span></label><input type="text" id="prfName" class="db-input" placeholder="Ad Soyad" /></div>
-        <div class="db-fg"><label>E-posta</label><input type="email" id="prfEmail" class="db-input" placeholder="ornek@email.com" /></div>
+        <div class="db-fg"><label>E-posta</label><input type="email" id="prfEmail" class="db-input" placeholder="ornek@email.com" readonly title="E-posta değiştirilemez (giriş adresiniz)" /></div>
         <div class="db-fg"><label>Telefon</label><input type="tel" id="prfPhone" class="db-input" placeholder="+90 555 000 00 00" /></div>
         <div class="db-fg"><label>GitHub Linki</label><input type="url" id="prfGithub" class="db-input" placeholder="https://github.com/kullaniciadi" /></div>
       </div>

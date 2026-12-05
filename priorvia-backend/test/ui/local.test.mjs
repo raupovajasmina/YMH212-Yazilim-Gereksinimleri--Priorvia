@@ -1,4 +1,4 @@
-// Madde 8: profil kaydı oturum özetini bozmamalı; yerel özellikler çalışmaya devam etmeli.
+// Profil: ad sunucuda (PATCH /users/me), telefon/GitHub yerelde; oturum özeti bozulmaz.
 import { loadPage, until, tick, API } from './page.mjs';
 const results = [];
 const check = (name, ok, extra = '') =>
@@ -38,21 +38,29 @@ const { w, errors } = await loadPage(
 );
 const d = w.document;
 await until(() => d.body.dataset.role === 'pm');
-w.saveMyProfile({
+const ok = await w.saveMyProfile({
   name: 'Yeni Gorunen Ad',
-  email: u.email,
   phone: '555',
   github: '',
 });
+check('profil kaydı başarılı', ok === true);
 check(
-  'profil kaydı oturum özetini korudu',
-  w.getSessionUser()?.id === u.id,
+  'ad sunucuya yazıldı; oturum özeti kimliği korudu ve adı güncelledi',
+  w.getSessionUser()?.id === u.id &&
+    w.getSessionUser()?.name === 'Yeni Gorunen Ad',
   w.localStorage.getItem('priorvia_user'),
 );
+const me = await (
+  await fetch(API + '/users/me', {
+    headers: { Authorization: `Bearer ${u.token}` },
+  })
+).json();
+check('GET /users/me yeni adı döndürüyor', me.name === 'Yeni Gorunen Ad');
+const local = JSON.parse(w.localStorage.getItem('priorvia_myprofile'));
 check(
-  'profil yerelde güncellendi',
-  JSON.parse(w.localStorage.getItem('priorvia_myprofile')).name ===
-    'Yeni Gorunen Ad',
+  'yerelde yalnızca ek bilgiler (telefon) kalır, ad/e-posta yok',
+  local.phone === '555' && !('name' in local) && !('email' in local),
+  JSON.stringify(local),
 );
 // yeniden yükleme sonrası rol ve kimlik hâlâ doğru
 const r = await loadPage('dashboard.html', ['api.js', 'dashboard.js'], {

@@ -49,7 +49,8 @@ document.addEventListener('DOMContentLoaded', function() {
    - Kapatılan uyarılar ..... 'priorvia_dismissed_alerts'  (bkz. ALERTS)
    - Görev ilerleme yüzdesi . 'priorvia_task_progress'     (bkz. GÖREVLER)
    - Görev yorumları ........ 'priorvia_comments'          (bkz. REVIEW YORUM SİSTEMİ)
-   - Profil ayarları ........ 'priorvia_myprofile'         (görünen ad, telefon, GitHub)
+   - Profil ek bilgileri .... 'priorvia_myprofile'         (telefon, GitHub, unvan; ad ve
+                              e-posta backend'den: GET/PATCH /users/me)
    - Tercihler .............. 'priorvia_dark', 'priorvia_theme_mode', 'priorvia_lang',
                               'priorvia_notif_prefs', 'priorvia_col_labels',
                               'priorvia_tags', 'priorvia_team_id'
@@ -528,6 +529,7 @@ document.addEventListener('DOMContentLoaded', function() {
   updateUserInfo();
   /* Aktivite zamanlarını ("5 dk önce") dakikada bir tazele */
   setInterval(renderActivity, 60 * 1000);
+  loadMe();
   loadTeams();
   loadNotifications();
   connectLive();
@@ -573,22 +575,73 @@ function updateUserInfo() {
   setText('topbarName', displayName.split(' ')[0]);
 }
 
+/* ── PROFİL (backend + yerel ek bilgiler) ───────────
+   Ad ve e-posta sunucudadır (GET/PATCH /users/me) ve oturum özetinde
+   ('priorvia_user') tutulur; e-posta değiştirilemez. Telefon, GitHub ve unvan
+   [YEREL] ('priorvia_myprofile'). Rol, aktif ekipteki roldür. */
+function readLocalProfile() {
+  try { return JSON.parse(localStorage.getItem('priorvia_myprofile') || 'null') || {}; }
+  catch (e) { return {}; }
+}
+
 function getMyProfile() {
-  return JSON.parse(localStorage.getItem('priorvia_myprofile') || 'null') || {
-    name: currentUser, email: '', phone: '', github: ''
+  var local = readLocalProfile();
+  var me = getSessionUser();
+  return {
+    id:     me ? me.id : '',
+    name:   me ? me.name : (local.name || currentUser),
+    email:  me ? me.email : '',
+    phone:  local.phone  || '',
+    github: local.github || '',
+    title:  local.title  || '',
+    role:   currentRole  || ''
   };
 }
 
-function saveMyProfile(data) {
-  /* Mevcut profildeki id'yi koru */
-  var existing = JSON.parse(localStorage.getItem('priorvia_myprofile') || 'null') || {};
-  if (!data.id) data.id = existing.id || ('pm_' + Date.now());
- 
-  localStorage.setItem('priorvia_myprofile', JSON.stringify(data));
-  currentUser = data.name;
-  /* 'priorvia_user' oturum özetidir ({ id, name, email }, api.js); profil adı
-     yalnızca yerel olduğundan oraya yazılmaz. */
+/** Oturum özetini sunucudaki kullanıcıyla günceller (ad başka cihazda değişmiş olabilir). */
+function applyMe(me) {
+  saveSession(getToken(), me);
+  currentUser = me.name;
   updateUserInfo();
+}
+
+function loadMe() {
+  if (!getToken()) return Promise.resolve();
+  return apiRequest('GET', '/users/me')
+    .then(function(me) {
+      applyMe(me);
+      var view = document.getElementById('viewMyprofile');
+      if (view && view.style.display !== 'none') renderMyProfile();
+    })
+    .catch(function() { /* oturum hatası api.js'te ele alınır */ });
+}
+
+/**
+ * Profili kaydeder: telefon/GitHub/unvan yerelde, ad değiştiyse sunucuda
+ * (PATCH /users/me). Başarılıysa true veren bir Promise döndürür; hata
+ * mesajı kaydetme çubuğunda gösterilir.
+ */
+function saveMyProfile(data) {
+  var name = (data.name || '').trim();
+  if (!name) { alert('Ad Soyad zorunludur.'); return Promise.resolve(false); }
+  var local = readLocalProfile();
+  ['phone', 'github', 'title'].forEach(function(k) {
+    if (data[k] !== undefined) local[k] = data[k];
+  });
+  delete local.name; delete local.email; delete local.role; delete local.id;
+  localStorage.setItem('priorvia_myprofile', JSON.stringify(local));
+
+  var me = getSessionUser();
+  if (me && me.name === name) { updateUserInfo(); return Promise.resolve(true); }
+  return apiRequest('PATCH', '/users/me', { name: name })
+    .then(function(updated) {
+      applyMe(updated);
+      return true;
+    })
+    .catch(function(err) {
+      showSaveBar(err.message);
+      return false;
+    });
 }
 
 /* ── NAV VIEWS ────────────────────────────────── */
@@ -2312,25 +2365,18 @@ function toggleProfileEdit() {
 }
 
 function saveProfileFromModal() {
-  var name = document.getElementById('prfName').value.trim();
-  if (!name) { alert('Ad Soyad zorunludur.'); return; }
- 
-  var existing  = getMyProfile();
-  var profileId = existing.id || ('pm_' + Date.now());
- 
-  var data = {
-    id:     profileId,
-    name:   name,
-    email:  document.getElementById('prfEmail').value.trim()  || existing.email  || '',
-    phone:  document.getElementById('prfPhone').value.trim()  || existing.phone  || '',
-    github: document.getElementById('prfGithub').value.trim() || existing.github || '',
-    role:   existing.role  || 'pm',
-    title:  existing.title || 'Proje Yöneticisi'
-  };
- 
-  saveMyProfile(data);
- 
- 
+  return saveMyProfile({
+    name:   document.getElementById('prfName').value.trim(),
+    phone:  document.getElementById('prfPhone').value.trim(),
+    github: document.getElementById('prfGithub').value.trim()
+  }).then(function(ok) {
+    if (ok) showProfileModalSaved(getMyProfile());
+  });
+}
+
+/** Profil penceresini kaydedilmiş bilgilerle görüntüleme moduna döndürür. */
+function showProfileModalSaved(data) {
+  var name = data.name;
   var ini = name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2);
   setText('prfViewAvatar', ini);
   setText('prfViewName', name);
@@ -2355,7 +2401,7 @@ function closeProfileModal() {
 function renderMyProfile() {
   var profile = getMyProfile();
   var roleLabels = { pm:'Proje Yöneticisi', member:'Ekip Üyesi', viewer:'Görüntüleyici' };
-  var roleLabel  = roleLabels[profile.role] || profile.title || 'Proje Yöneticisi';
+  var roleLabel  = roleLabels[profile.role] || profile.title || 'Ekip seçilmedi';
   var ini = (profile.name || '?').split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2) || '?';
 
   /* ── Sol panel ── */
@@ -2388,41 +2434,16 @@ function renderMyProfile() {
 
 function saveMyProfileFromView() {
   var nameEl = document.getElementById('mprfName');
-  if (!nameEl) return;
-  var name = nameEl.value.trim();
-  if (!name) { alert('Ad Soyad zorunludur.'); return; }
- 
-  var existing = getMyProfile();
- 
-  /* Profil ID oluştur/koru */
-  var profileId = existing.id || ('pm_' + Date.now());
- 
-  var data = {
-    id:     profileId,
-    name:   name,
-    email:  (document.getElementById('mprfEmail')  || {}).value ? document.getElementById('mprfEmail').value.trim()  : (existing.email  || ''),
-    phone:  (document.getElementById('mprfPhone')  || {}).value ? document.getElementById('mprfPhone').value.trim()  : (existing.phone  || ''),
-    github: (document.getElementById('mprfGithub') || {}).value ? document.getElementById('mprfGithub').value.trim() : (existing.github || ''),
-    role:   existing.role  || 'pm',
-    title:  existing.title || 'Proje Yöneticisi'
-  };
- 
-  localStorage.setItem('priorvia_myprofile', JSON.stringify(data));
-  currentUser = data.name; /* yalnızca yerel görünen ad; oturum özetine yazılmaz */
- 
- 
-  updateUserInfo();
- 
-  var ini = name.split(' ').map(function(w){ return w[0]||''; }).join('').toUpperCase().slice(0,2) || '?';
-  setText('mprfAvatarDisp', ini);
-  setText('mprfNameDisp', name);
-  setText('mprfListName', name);
-  setText('mprfListEmail', data.email || '—');
-  setText('mprfListPhone', data.phone || '—');
-  var ghEl = document.getElementById('mprfListGithub');
-  if (ghEl) { ghEl.textContent = data.github || '—'; ghEl.href = data.github || '#'; }
- 
-  showSaveBar('Profil güncellendi.');
+  if (!nameEl) return Promise.resolve();
+  return saveMyProfile({
+    name:   nameEl.value.trim(),
+    phone:  ((document.getElementById('mprfPhone')  || {}).value || '').trim(),
+    github: ((document.getElementById('mprfGithub') || {}).value || '').trim()
+  }).then(function(ok) {
+    if (!ok) return;
+    renderMyProfile();
+    showSaveBar('Profil güncellendi.');
+  });
 }
 
 /* ── WELCOME ──────────────────────────────────── */
@@ -2495,51 +2516,68 @@ function sttLoadProfile() {
   if (ghEl)    ghEl.value    = p.github || '';
   if (avEl)    avEl.textContent = ini || '?';
   if (anEl)    anEl.textContent = p.name || '—';
-  if (titleEl) titleEl.value = p.title  || 'Proje Yöneticisi';
-  if (roleEl)  roleEl.value  = p.role   || 'pm';
+  if (titleEl) titleEl.value = p.title  || '';
+  if (roleEl)  roleEl.value  = p.role   || 'member'; /* aktif ekipteki rol; buradan değiştirilemez */
 }
 
 function sttSaveProfile() {
   var nameEl = document.getElementById('sttName');
-  if (!nameEl) return;
-  var name = nameEl.value.trim();
-  if (!name) { alert('Ad Soyad zorunludur.'); return; }
- 
-  var existing  = getMyProfile();
-  var profileId = existing.id || ('pm_' + Date.now());
- 
+  if (!nameEl) return Promise.resolve();
   var titleEl = document.getElementById('sttTitle');
-  var roleEl  = document.getElementById('sttRoleSelect');
-  var data = {
-    id:     profileId,
-    name:   name,
-    email:  (document.getElementById('sttEmail')  || {}).value || existing.email  || '',
-    phone:  (document.getElementById('sttPhone')  || {}).value || existing.phone  || '',
-    github: (document.getElementById('sttGithub') || {}).value || existing.github || '',
-    title:  titleEl ? titleEl.value.trim() : (existing.title || ''),
-    role:   roleEl  ? roleEl.value         : (existing.role  || 'pm')
-  };
- 
-  saveMyProfile(data);
- 
- 
-  sttLoadProfile();
-  showSaveBar('Profil güncellendi.');
+  return saveMyProfile({
+    name:   nameEl.value.trim(),
+    phone:  ((document.getElementById('sttPhone')  || {}).value || '').trim(),
+    github: ((document.getElementById('sttGithub') || {}).value || '').trim(),
+    title:  titleEl ? titleEl.value.trim() : undefined
+  }).then(function(ok) {
+    if (!ok) return;
+    sttLoadProfile();
+    showSaveBar('Profil güncellendi.');
+  });
 }
  
 
-/* ── Şifre Değiştir (simüle) ──────────────────── */
+/* ── Şifre Değiştir (PATCH /users/me/password) ─── */
 function sttChangePassword() {
   var old  = (document.getElementById('sttOldPw')  || {}).value || '';
   var nw   = (document.getElementById('sttNewPw')  || {}).value || '';
   var nw2  = (document.getElementById('sttNewPw2') || {}).value || '';
-  if (!old || !nw || !nw2) { alert('Tüm şifre alanlarını doldurun.'); return; }
-  if (nw !== nw2) { alert('Yeni şifreler eşleşmiyor.'); return; }
-  if (nw.length < 6) { alert('Şifre en az 6 karakter olmalıdır.'); return; }
-  document.getElementById('sttOldPw').value  = '';
-  document.getElementById('sttNewPw').value  = '';
-  document.getElementById('sttNewPw2').value = '';
-  showSaveBar('Şifre güncellendi.');
+  setText('sttPwError', '');
+  if (!old || !nw || !nw2) { setText('sttPwError', 'Tüm şifre alanlarını doldurun.'); return Promise.resolve(); }
+  if (nw !== nw2) { setText('sttPwError', 'Yeni şifreler eşleşmiyor.'); return Promise.resolve(); }
+  if (nw.length < 6) { setText('sttPwError', 'Şifre en az 6 karakter olmalıdır.'); return Promise.resolve(); }
+  return apiRequest('PATCH', '/users/me/password', { currentPassword: old, newPassword: nw })
+    .then(function() {
+      document.getElementById('sttOldPw').value  = '';
+      document.getElementById('sttNewPw').value  = '';
+      document.getElementById('sttNewPw2').value = '';
+      showSaveBar('Şifre güncellendi.');
+    })
+    .catch(function(err) { setText('sttPwError', err.message); });
+}
+
+/* ── Hesabı Sil (DELETE /users/me, şifre onayıyla) ─
+   Başka üyeleri olan bir ekibin tek PM'iyseniz önce PM rolünü devretmeniz
+   gerekir (sunucu 409 ve açıklayıcı mesaj döner). Başarılıysa oturum ve bu
+   tarayıcıdaki kişisel veriler silinir, giriş sayfasına dönülür. */
+function sttDeleteAccount() {
+  var pwEl = document.getElementById('sttDeletePw');
+  var pw = pwEl ? pwEl.value : '';
+  setText('sttDeleteError', '');
+  if (!pw) { setText('sttDeleteError', 'Hesabı silmek için şifrenizi girin.'); return Promise.resolve(); }
+  if (!confirm('Hesabınız kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?')) return Promise.resolve();
+  return apiRequest('DELETE', '/users/me', { password: pw })
+    .then(function() {
+      if (socket) socket.disconnect();
+      clearSession();
+      ['priorvia_myprofile', TEAM_PREF_KEY, TASK_PROGRESS_KEY, 'priorvia_comments',
+       'priorvia_dismissed_alerts'].forEach(function(k){ localStorage.removeItem(k); });
+      window.location.href = 'homePage.html';
+    })
+    .catch(function(err) {
+      if (pwEl) pwEl.value = '';
+      setText('sttDeleteError', err.message);
+    });
 }
 
 /* ── Tema Uygula ──────────────────────────────── */
