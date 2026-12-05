@@ -1,98 +1,129 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Priorvia Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Priorvia, öğrenci ekipleri için bir görev yönetim platformudur. Bu klasör, platformun
+REST API'sini ve gerçek zamanlı (WebSocket) bildirimlerini sağlayan backend'dir.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+**Teknolojiler:** NestJS 11 · Prisma 5 · SQLite · Socket.IO · JWT (Passport) · bcrypt
 
-## Description
+## Gereksinimler
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Node.js 20 veya üzeri ve npm
+- (İsteğe bağlı) Arayüzü sunmak için VS Code Live Server ya da benzeri bir statik sunucu
 
-## Project setup
+## Kurulum
+
+Komutlar `priorvia-backend/` klasöründe çalıştırılır.
 
 ```bash
-$ npm install
+# 1. Bağımlılıkları kurun
+npm install
+
+# 2. Ortam değişkenlerini hazırlayın ve JWT_SECRET'i doldurun
+cp .env.example .env
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # çıktıyı JWT_SECRET'e yapıştırın
+
+# 3. Veritabanını oluşturun / migration'ları uygulayın (Prisma Client da üretilir)
+npx prisma migrate dev
 ```
 
-## Compile and run the project
+`prisma/dev.db` git'te tutulmaz; her geliştirici 3. adımla kendi yerel veritabanını oluşturur.
+
+### Ortam değişkenleri
+
+| Değişken       | Zorunlu | Örnek                   | Açıklama                                                                    |
+| -------------- | ------- | ----------------------- | --------------------------------------------------------------------------- |
+| `JWT_SECRET`   | Evet    | 96 karakterlik rastgele | JWT imzalama anahtarı. Tanımlı değilse uygulama açılmaz.                    |
+| `PORT`         | Hayır   | `4000`                  | Backend portu (varsayılan 4000).                                            |
+| `FRONTEND_URL` | Hayır   | `http://127.0.0.1:5500` | Arayüzün açıldığı adres; HTTP ve WebSocket CORS'u yalnızca buna izin verir. |
+| `DATABASE_URL` | Evet    | `"file:./dev.db"`       | SQLite dosyası; göreli yol `prisma/` klasörüne göredir.                     |
+
+`.env` dosyası asla commit edilmemelidir (`.gitignore`'da tanımlıdır).
+
+## Çalıştırma
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm run start:dev    # geliştirme (dosya değişince yeniden başlar)
+npm run start        # tek seferlik çalıştırma
+npm run build && npm run start:prod   # derlenmiş sürüm (dist/)
 ```
 
-## Run tests
+API adresi: `http://localhost:4000/api`. Çalıştığını doğrulamak için:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+curl http://localhost:4000/api/health    # {"status":"ok"}
 ```
 
-## Deployment
+Arayüz için `YMH212-Yazilim-Gereksinimleri--Priorvia/homePage.html` dosyasını Live Server ile
+açın. Açılan adres `.env`'deki `FRONTEND_URL` ile aynı olmalıdır (`localhost` ve `127.0.0.1`
+farklı köken sayılır). Arayüzdeki `dashboard.js` API adresi olarak `http://localhost:4000/api`
+kullanır.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Test ve kod kalitesi
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm test             # birim testleri
+npm run test:e2e     # uçtan uca testler
+npm run format       # prettier ile biçimlendirme
+npm run lint         # eslint (--fix ile çalışır, dosyaları düzeltir)
+npx eslint "{src,test}/**/*.ts"   # yalnızca kontrol, dosya değiştirmez
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+## Proje yapısı
 
-## Resources
+```
+src/
+├── main.ts                 # Uygulama girişi: .env yükleme, ValidationPipe, CORS, /api öneki
+├── app.module.ts           # Kök modül
+├── app.controller.ts       # GET /api/health
+├── config/                 # Ortam değişkeni okuyan yardımcılar (JWT, CORS)
+├── common/
+│   └── domain.constants.ts # Görev durumu, öncelik ve ekip rolü sabitleri
+├── prisma/                 # PrismaService (veri erişimi)
+├── auth/                   # Kayıt, giriş, JWT stratejisi ve guard
+├── teams/                  # Ekip oluşturma, üye davet etme / çıkarma
+├── projects/               # Proje CRUD
+├── tasks/                  # Görev CRUD + gerçek zamanlı olay yayını
+├── stats/                  # Proje/ekip istatistikleri ve aktivite akışı
+└── events/                 # Socket.IO gateway
+prisma/
+├── schema.prisma           # Veri modeli
+└── migrations/             # Veritabanı migration'ları
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+## Alan sabitleri
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+`src/common/domain.constants.ts` dosyasında tek kaynak olarak tanımlıdır; DTO'lar
+bu değerler dışındaki girdileri `400 Bad Request` ile reddeder.
 
-## Support
+- **Görev durumu:** `TODO`, `IN_PROGRESS`, `DONE`
+- **Öncelik:** `HIGH`, `MEDIUM`, `LOW`
+- **Ekip rolü:** `PM` (Proje Yöneticisi), `MEMBER` (Ekip Üyesi), `VIEWER` (Görüntüleyici). Ekibi kuran kullanıcı `PM` olur.
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+## API uç noktaları
 
-## Stay in touch
+`/health`, `/auth/register` ve `/auth/login` dışındaki tüm uç noktalar
+`Authorization: Bearer <token>` başlığı ister. Token'lar 1 saat geçerlidir; şifreler bcrypt ile saklanır.
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+| Yöntem | Yol                                  | Açıklama                                         |
+| ------ | ------------------------------------ | ------------------------------------------------ |
+| GET    | `/api/health`                        | Sağlık kontrolü                                  |
+| POST   | `/api/auth/register`                 | Kayıt (`name`, `email`, `password`)              |
+| POST   | `/api/auth/login`                    | Giriş (`email`, `password`)                      |
+| POST   | `/api/teams`                         | Ekip oluştur (`name`)                            |
+| GET    | `/api/teams/my`                      | Kullanıcının ekipleri                            |
+| POST   | `/api/teams/:id/invite`              | Üye davet et (`email`)                           |
+| DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                              |
+| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) |
+| GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                 |
+| GET    | `/api/projects/:id`                  | Proje ve görevleri                               |
+| DELETE | `/api/projects/:id`                  | Projeyi sil                                      |
+| POST   | `/api/tasks`                         | Görev oluştur                                    |
+| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                               |
+| PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                  |
+| DELETE | `/api/tasks/:id`                     | Görevi sil                                       |
+| GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                             |
+| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                              |
+| GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=20`)                |
 
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+**WebSocket:** İstemci `join:project` olayıyla `projectId` gönderip proje odasına katılır;
+`task:created`, `task:updated` ve `task:deleted` olaylarını alır.
