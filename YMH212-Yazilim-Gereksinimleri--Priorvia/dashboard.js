@@ -747,9 +747,9 @@ function saveProject() {
     description: document.getElementById('pDesc').value.trim(),
     budget:      parseInt(document.getElementById('pBudget').value, 10) || 0,
     color:       document.getElementById('pColor').value,
-    memberIds:   memberIds
+    memberIds:   memberIds,
+    deadline:    deadline || null   /* boş bırakılırsa backend tarihi siler */
   };
-  if (deadline) payload.deadline = deadline;
 
   var request = editProjId
     ? apiRequest('PATCH', '/projects/' + editProjId, payload)

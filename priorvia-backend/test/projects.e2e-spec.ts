@@ -174,6 +174,53 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     await ctx.call('delete', `/tasks/${task.id}`, pm);
   });
 
+  it('düzenlemede null gönderilen isteğe bağlı alanlar silinir veya varsayılana döner', async () => {
+    const created = bodyOf<ProjectBody>(
+      await ctx.call('post', '/projects', pm, {
+        name: 'Temizlenecek',
+        teamId,
+        description: 'aciklama',
+        color: 'red',
+        budget: 900,
+        deadline: '2027-05-01',
+      }),
+    );
+
+    // Gönderilmeyen alanlar değişmez
+    const untouched = await ctx.call('patch', `/projects/${created.id}`, pm, {
+      name: 'Temizlenecek 2',
+    });
+    expect(bodyOf<ProjectBody>(untouched)).toMatchObject({
+      description: 'aciklama',
+      color: 'red',
+      budget: 900,
+    });
+    expect(bodyOf<ProjectBody>(untouched).deadline).toMatch(/^2027-05-01/);
+
+    // null → silinir / varsayılan; '' açıklama da silinir
+    const cleared = await ctx.call('patch', `/projects/${created.id}`, pm, {
+      description: '',
+      color: null,
+      budget: null,
+      deadline: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(bodyOf<ProjectBody>(cleared)).toMatchObject({
+      name: 'Temizlenecek 2',
+      description: null,
+      color: 'blue',
+      budget: 0,
+      deadline: null,
+    });
+
+    // Ad silinemez
+    const noName = await ctx.call('patch', `/projects/${created.id}`, pm, {
+      name: null,
+    });
+    expect(noName.status).toBe(400);
+    await ctx.call('delete', `/projects/${created.id}`, pm);
+  });
+
   it('VIEWER ve ekip dışı kullanıcı güncelleyemez → 403; olmayan proje → 404', async () => {
     expect(
       (await ctx.call('patch', `/projects/${projectId}`, viewer, { name: 'x' }))

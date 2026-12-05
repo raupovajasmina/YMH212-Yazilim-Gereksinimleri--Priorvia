@@ -5,6 +5,26 @@ import { EDITOR_ROLES, TeamRole } from '../common/domain.constants';
 import { publicUserSelect } from '../common/public-user.select';
 import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 
+/**
+ * İsteğe bağlı alanları veritabanı değerine çevirir: undefined → dokunma,
+ * null/'' → sil (description, deadline) veya varsayılan (color, budget).
+ */
+function projectFieldsToData(dto: UpdateProjectDto) {
+  const clear = (v: unknown) => v === null || v === '';
+  return {
+    name: dto.name,
+    description: clear(dto.description) ? null : dto.description,
+    color: dto.color === null ? 'blue' : dto.color,
+    budget: dto.budget === null ? 0 : dto.budget,
+    deadline:
+      dto.deadline === undefined
+        ? undefined
+        : clear(dto.deadline)
+          ? null
+          : new Date(dto.deadline),
+  };
+}
+
 const PROJECT_MEMBERS_INCLUDE = {
   members: { include: { user: { select: publicUserSelect } } },
 } as const;
@@ -24,14 +44,15 @@ export class ProjectsService {
   /** Projeyi oluşturan kişi otomatik olarak proje üyesi olur. */
   async create(dto: CreateProjectDto, userId: string) {
     await this.membership.assertRole(userId, dto.teamId, EDITOR_ROLES);
-    const { memberIds, deadline, ...fields } = dto;
+    const { memberIds } = dto;
     await this.assertTeamMembers(memberIds, dto.teamId);
     const allMembers = [...new Set([userId, ...(memberIds ?? [])])];
 
     const project = await this.prisma.project.create({
       data: {
-        ...fields,
-        deadline: deadline ? new Date(deadline) : undefined,
+        ...projectFieldsToData(dto),
+        name: dto.name,
+        teamId: dto.teamId,
         members: { create: allMembers.map((id) => ({ userId: id })) },
       },
       include: PROJECT_MEMBERS_INCLUDE,
@@ -49,7 +70,7 @@ export class ProjectsService {
   async update(id: string, dto: UpdateProjectDto, userId: string) {
     const teamId = await this.membership.getTeamIdOfProject(id);
     await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
-    const { memberIds, deadline, ...fields } = dto;
+    const { memberIds } = dto;
     await this.assertTeamMembers(memberIds, teamId);
 
     const project = await this.prisma.$transaction(async (tx) => {
@@ -64,8 +85,7 @@ export class ProjectsService {
       return tx.project.update({
         where: { id },
         data: {
-          ...fields,
-          deadline: deadline ? new Date(deadline) : undefined,
+          ...projectFieldsToData(dto),
           members: memberIds
             ? { create: memberIds.map((uid) => ({ userId: uid })) }
             : undefined,

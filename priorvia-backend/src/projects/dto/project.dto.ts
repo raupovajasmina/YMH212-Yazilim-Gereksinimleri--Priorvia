@@ -8,27 +8,32 @@ import {
   IsOptional,
   IsString,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { PROJECT_COLORS } from '../../common/domain.constants';
 
-/** Oluşturma ve güncellemede ortak, isteğe bağlı proje alanları. */
+/**
+ * Oluşturma ve güncellemede ortak, isteğe bağlı proje alanları.
+ * Gönderilmeyen alan değişmez; null gönderilen alan silinir (description,
+ * deadline) veya varsayılanına döner (color → blue, budget → 0).
+ */
 class ProjectFieldsDto {
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @IsOptional()
   @IsIn(PROJECT_COLORS)
-  color?: string;
+  color?: string | null;
 
   @IsOptional()
   @IsDateString()
-  deadline?: string;
+  deadline?: string | null;
 
   @IsOptional()
   @IsInt()
   @Min(0)
-  budget?: number;
+  budget?: number | null;
 
   /** Projede çalışacak ekip üyelerinin kullanıcı id'leri. */
   @IsOptional()
@@ -48,7 +53,8 @@ export class CreateProjectDto extends ProjectFieldsDto {
 }
 
 export class UpdateProjectDto extends ProjectFieldsDto {
-  @IsOptional()
+  /** Ad silinemez: null gönderilirse 400. */
+  @ValidateIf((o: UpdateProjectDto) => o.name !== undefined)
   @IsString()
   @IsNotEmpty()
   name?: string;
