@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { Server } from 'node:http';
 import { AddressInfo } from 'node:net';
@@ -95,6 +96,26 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
         resolve(data);
       });
     });
+  }
+
+  /** Olayın belirtilen süre içinde gelmediğini doğrular. */
+  async function expectNoEvent(socket: ClientSocket, event: string) {
+    let received = false;
+    const handler = () => (received = true);
+    socket.on(event, handler);
+    await new Promise((r) => setTimeout(r, 300));
+    socket.off(event, handler);
+    expect(received).toBe(false);
+  }
+
+  /** Bağlanıp projeye katılmış bir socket döndürür. */
+  async function joinedSocket(user: TestUser, projectId: string) {
+    const socket = connect(user.token);
+    await waitFor(socket, 'connect');
+    const joined = waitFor(socket, 'joined');
+    socket.emit('join:project', projectId);
+    await joined;
+    return socket;
   }
 
   beforeAll(async () => {
@@ -414,6 +435,78 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
     });
   });
 
+  describe('WebSocket oda ve oturum yaşam döngüsü', () => {
+    it('rolü değişen kullanıcı ekibin proje odalarından çıkarılır', async () => {
+      const observer = await joinedSocket(pm, projectA);
+      const socket = await joinedSocket(viewer, projectA);
+
+      const changed = waitFor<{ teamId: string; role: string }>(
+        socket,
+        'membership:changed',
+      );
+      await call('patch', `/teams/${teamA}/members/${viewer.id}`, pm, {
+        role: 'MEMBER',
+      });
+      expect(await changed).toEqual({ teamId: teamA, role: 'MEMBER' });
+
+      const seen = waitFor(observer, 'task:created');
+      const notSeen = expectNoEvent(socket, 'task:created');
+      await call('post', '/tasks', member, {
+        title: 'R1',
+        projectId: projectA,
+      });
+      await seen;
+      await notSeen;
+
+      // İstemci yeniden katılabilir; rol geri alınır.
+      const rejoined = waitFor(socket, 'joined');
+      socket.emit('join:project', projectA);
+      await rejoined;
+      await call('patch', `/teams/${teamA}/members/${viewer.id}`, pm, {
+        role: 'VIEWER',
+      });
+    });
+
+    it('PM üyeyi çıkarır; üye odadan düşer ve yeniden katılamaz', async () => {
+      const observer = await joinedSocket(pm, projectA);
+      const socket = await joinedSocket(viewer, projectA);
+
+      const removed = waitFor<{ teamId: string }>(socket, 'membership:removed');
+      const res = await call(
+        'delete',
+        `/teams/${teamA}/members/${viewer.id}`,
+        pm,
+      );
+      expect(res.status).toBe(200);
+      expect(await removed).toEqual({ teamId: teamA });
+
+      const seen = waitFor(observer, 'task:created');
+      const notSeen = expectNoEvent(socket, 'task:created');
+      await call('post', '/tasks', member, {
+        title: 'R2',
+        projectId: projectA,
+      });
+      await seen;
+      await notSeen;
+
+      const denied = waitFor(socket, 'join:error');
+      socket.emit('join:project', projectA);
+      await denied;
+    });
+
+    it('token süresi dolunca sunucu bağlantıyı kapatır', async () => {
+      const shortToken = app
+        .get(JwtService)
+        .sign({ sub: pm.id, email: pm.email }, { expiresIn: '1s' });
+      const socket = connect(shortToken);
+      await waitFor(socket, 'connect');
+      const expired = waitFor<{ message: string }>(socket, 'auth:expired');
+      const disconnected = waitFor<string>(socket, 'disconnect');
+      expect((await expired).message).toBe('Oturum suresi doldu.');
+      expect(await disconnected).toBe('io server disconnect');
+    });
+  });
+
   describe('silme akışları', () => {
     it('MEMBER görevi, PM projeyi siler', async () => {
       expect((await call('delete', `/tasks/${taskA}`, member)).status).toBe(
@@ -422,15 +515,6 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       expect((await call('delete', `/projects/${projectA}`, pm)).status).toBe(
         200,
       );
-    });
-
-    it('PM üyeyi ekipten çıkarır', async () => {
-      const res = await call(
-        'delete',
-        `/teams/${teamA}/members/${viewer.id}`,
-        pm,
-      );
-      expect(res.status).toBe(200);
     });
   });
 

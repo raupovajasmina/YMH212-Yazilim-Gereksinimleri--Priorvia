@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MembershipService } from '../membership/membership.service';
+import { EventsGateway } from '../events/events.gateway';
 import { publicUserSelect } from '../common/public-user.select';
 import { TeamRole } from '../common/domain.constants';
 
@@ -14,6 +15,7 @@ export class TeamsService {
   constructor(
     private prisma: PrismaService,
     private membership: MembershipService,
+    private events: EventsGateway,
   ) {}
 
   async create(name: string, ownerId: string) {
@@ -82,6 +84,8 @@ export class TeamsService {
       });
     });
 
+    await this.events.leaveTeamRooms(userId, teamId, 'membership:removed', {});
+
     await this.logActivity(
       `${member.user.name} takimdan cikarildi`,
       removerId,
@@ -111,6 +115,10 @@ export class TeamsService {
         data: { role },
         include: { user: { select: publicUserSelect } },
       });
+    });
+
+    await this.events.leaveTeamRooms(userId, teamId, 'membership:changed', {
+      role,
     });
 
     await this.logActivity(
