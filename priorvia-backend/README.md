@@ -62,25 +62,33 @@ kullanır.
 
 ```bash
 npm test             # birim testleri
+npm run test:cov     # birim testleri + kapsam raporu
 npm run test:e2e     # uçtan uca testler
+npm run test:e2e:cov # uçtan uca testler + kapsam raporu (coverage/e2e)
 npm run format       # prettier ile biçimlendirme
 npm run lint         # eslint (--fix ile çalışır, dosyaları düzeltir)
 npx eslint "{src,test}/**/*.ts"   # yalnızca kontrol, dosya değiştirmez
 ```
 
+E2E testleri geliştirme veritabanına dokunmaz: `test/test-env.ts`'teki ayarlarla ayrı bir
+`prisma/test-e2e.db` kullanır ve bu dosya her çalıştırmada migration'larla sıfırdan oluşturulur.
+
 ## Proje yapısı
 
 ```
 src/
-├── main.ts                 # Uygulama girişi: .env yükleme, ValidationPipe, CORS, /api öneki
+├── main.ts                 # Uygulama girişi: .env yükleme ve sunucuyu başlatma
+├── app.setup.ts            # Ortak yapılandırma: ValidationPipe, CORS, /api öneki
 ├── app.module.ts           # Kök modül
 ├── app.controller.ts       # GET /api/health
 ├── config/                 # Ortam değişkeni okuyan yardımcılar (JWT, CORS)
 ├── common/
-│   └── domain.constants.ts # Görev durumu, öncelik ve ekip rolü sabitleri
+│   ├── domain.constants.ts # Görev durumu, öncelik ve ekip rolü sabitleri
+│   └── public-user.select.ts # Yanıtlarda dışarı verilen kullanıcı alanları (id, name, email)
 ├── prisma/                 # PrismaService (veri erişimi)
-├── auth/                   # Kayıt, giriş, JWT stratejisi ve guard
-├── teams/                  # Ekip oluşturma, üye davet etme / çıkarma
+├── auth/                   # Kayıt, giriş, JWT stratejisi, guard, @CurrentUser()
+├── membership/             # Ekip üyeliği ve rol tabanlı yetkilendirme (MembershipService)
+├── teams/                  # Ekip oluşturma, üye davet etme / çıkarma / rol değiştirme
 ├── projects/               # Proje CRUD
 ├── tasks/                  # Görev CRUD + gerçek zamanlı olay yayını
 ├── stats/                  # Proje/ekip istatistikleri ve aktivite akışı
@@ -102,28 +110,49 @@ bu değerler dışındaki girdileri `400 Bad Request` ile reddeder.
 ## API uç noktaları
 
 `/health`, `/auth/register` ve `/auth/login` dışındaki tüm uç noktalar
-`Authorization: Bearer <token>` başlığı ister. Token'lar 1 saat geçerlidir; şifreler bcrypt ile saklanır.
+`Authorization: Bearer <token>` başlığı ister. Token'lar 1 saat geçerlidir; şifreler bcrypt ile
+saklanır ve hiçbir yanıtta şifre alanı yer almaz (kullanıcılar yalnızca `id`, `name`, `email` ile döner).
 
-| Yöntem | Yol                                  | Açıklama                                         |
-| ------ | ------------------------------------ | ------------------------------------------------ |
-| GET    | `/api/health`                        | Sağlık kontrolü                                  |
-| POST   | `/api/auth/register`                 | Kayıt (`name`, `email`, `password`)              |
-| POST   | `/api/auth/login`                    | Giriş (`email`, `password`)                      |
-| POST   | `/api/teams`                         | Ekip oluştur (`name`)                            |
-| GET    | `/api/teams/my`                      | Kullanıcının ekipleri                            |
-| POST   | `/api/teams/:id/invite`              | Üye davet et (`email`)                           |
-| DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                              |
-| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) |
-| GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                 |
-| GET    | `/api/projects/:id`                  | Proje ve görevleri                               |
-| DELETE | `/api/projects/:id`                  | Projeyi sil                                      |
-| POST   | `/api/tasks`                         | Görev oluştur                                    |
-| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                               |
-| PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                  |
-| DELETE | `/api/tasks/:id`                     | Görevi sil                                       |
-| GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                             |
-| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                              |
-| GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=20`)                |
+**Yetki** sütunu, ilgili ekipte gereken rolü gösterir. Ekip üyesi olmayan kullanıcı `403 Forbidden`,
+olmayan kayıt `404 Not Found` alır.
 
-**WebSocket:** İstemci `join:project` olayıyla `projectId` gönderip proje odasına katılır;
-`task:created`, `task:updated` ve `task:deleted` olaylarını alır.
+| Yöntem | Yol                                  | Açıklama                                         | Yetki        |
+| ------ | ------------------------------------ | ------------------------------------------------ | ------------ |
+| GET    | `/api/health`                        | Sağlık kontrolü                                  | Herkes       |
+| POST   | `/api/auth/register`                 | Kayıt (`name`, `email`, `password`)              | Herkes       |
+| POST   | `/api/auth/login`                    | Giriş (`email`, `password`)                      | Herkes       |
+| POST   | `/api/teams`                         | Ekip oluştur (`name`); kuran PM olur             | Giriş yapmış |
+| GET    | `/api/teams/my`                      | Kullanıcının ekipleri                            | Giriş yapmış |
+| POST   | `/api/teams/:id/invite`              | Üye davet et (`email`); MEMBER olarak eklenir    | PM           |
+| PATCH  | `/api/teams/:id/members/:userId`     | Rol değiştir (`role`: PM/MEMBER/VIEWER)          | PM           |
+| DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                              | PM           |
+| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) | Üye          |
+| GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                 | Üye          |
+| GET    | `/api/projects/:id`                  | Proje ve görevleri                               | Üye          |
+| DELETE | `/api/projects/:id`                  | Projeyi sil                                      | PM           |
+| POST   | `/api/tasks`                         | Görev oluştur                                    | PM, MEMBER   |
+| GET    | `/api/tasks/project/:projectId`      | Projenin görevleri                               | Üye          |
+| PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                  | PM, MEMBER   |
+| DELETE | `/api/tasks/:id`                     | Görevi sil                                       | PM, MEMBER   |
+| GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                             | Üye          |
+| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                              | Üye          |
+| GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=20`)                | Üye          |
+
+Ek kurallar:
+
+- Ekibin son PM'i çıkarılamaz ve rolü düşürülemez (`409 Conflict`).
+- Görev (`assigneeId`) yalnızca aynı ekibin bir üyesine atanabilir; aksi hâlde `400 Bad Request`.
+- `VIEWER` okuyabilir ama görev oluşturamaz, güncelleyemez, silemez.
+
+## WebSocket
+
+Bağlanırken JWT, handshake içinde gönderilmelidir; eksik veya geçersiz token'la bağlantı
+reddedilir ve istemci `connect_error` alır:
+
+```js
+const socket = io('http://localhost:4000', { auth: { token } });
+socket.emit('join:project', projectId);
+socket.on('joined', ({ projectId }) => {}); // odaya katıldı
+socket.on('join:error', ({ projectId, message }) => {}); // projenin ekibine üye değil
+socket.on('task:created', (task) => {}); // ayrıca task:updated, task:deleted
+```
