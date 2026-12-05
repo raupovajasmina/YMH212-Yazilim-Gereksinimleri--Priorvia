@@ -25,8 +25,11 @@ export class TasksController {
   }
 
   @Get('project/:projectId')
-  findByProject(@Param('projectId') projectId: string) {
-    return this.tasksService.findByProject(projectId);
+  findByProject(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.tasksService.findByProject(projectId, user.id);
   }
 
   @Patch(':id')

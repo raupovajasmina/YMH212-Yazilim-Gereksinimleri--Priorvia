@@ -1,27 +1,32 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { EventsGateway } from '../events/events.gateway';
+import { MembershipService } from '../membership/membership.service';
 import { publicUserSelect } from '../common/public-user.select';
+import { TASK_EDITOR_ROLES } from '../common/domain.constants';
+import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
 const TASK_INCLUDE = {
   assignee: { select: publicUserSelect },
   creator: { select: publicUserSelect },
 } as const;
-import { EventsGateway } from '../events/events.gateway';
-import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
+/**
+ * Görev kuralları: okuma ekip üyelerine açık; oluşturma, güncelleme ve
+ * silme yalnızca PM ve MEMBER rollerine (VIEWER yazamaz).
+ */
 @Injectable()
 export class TasksService {
   constructor(
     private prisma: PrismaService,
     private events: EventsGateway,
+    private membership: MembershipService,
   ) {}
 
   async create(dto: CreateTaskDto, creatorId: string) {
-    const project = await this.prisma.project.findUnique({
-      where: { id: dto.projectId },
-      select: { teamId: true },
-    });
-    if (!project) throw new NotFoundException('Proje bulunamadi.');
+    const teamId = await this.membership.getTeamIdOfProject(dto.projectId);
+    await this.membership.assertRole(creatorId, teamId, TASK_EDITOR_ROLES);
+    await this.assertAssigneeInTeam(dto.assigneeId, teamId);
 
     const task = await this.prisma.task.create({
       data: {
@@ -37,13 +42,16 @@ export class TasksService {
     await this.logActivity(
       `"${task.title}" gorevi olusturuldu`,
       creatorId,
-      project.teamId,
+      teamId,
     );
 
     return task;
   }
 
-  async findByProject(projectId: string) {
+  async findByProject(projectId: string, userId: string) {
+    const teamId = await this.membership.getTeamIdOfProject(projectId);
+    await this.membership.assertMember(userId, teamId);
+
     return this.prisma.task.findMany({
       where: { projectId },
       include: TASK_INCLUDE,
@@ -52,11 +60,9 @@ export class TasksService {
   }
 
   async update(id: string, dto: UpdateTaskDto, userId: string) {
-    const task = await this.prisma.task.findUnique({
-      where: { id },
-      include: { project: { select: { teamId: true } } },
-    });
-    if (!task) throw new NotFoundException('Gorev bulunamadi.');
+    const teamId = await this.membership.getTeamIdOfTask(id);
+    await this.membership.assertRole(userId, teamId, TASK_EDITOR_ROLES);
+    await this.assertAssigneeInTeam(dto.assigneeId, teamId);
 
     const updated = await this.prisma.task.update({
       where: { id },
@@ -73,7 +79,7 @@ export class TasksService {
       await this.logActivity(
         `"${updated.title}" gorevi "${dto.status}" durumuna tasindi`,
         userId,
-        task.project.teamId,
+        teamId,
       );
     }
 
@@ -81,22 +87,28 @@ export class TasksService {
   }
 
   async remove(id: string, userId: string) {
-    const task = await this.prisma.task.findUnique({
-      where: { id },
-      include: { project: { select: { teamId: true } } },
-    });
-    if (!task) throw new NotFoundException('Gorev bulunamadi.');
+    const teamId = await this.membership.getTeamIdOfTask(id);
+    await this.membership.assertRole(userId, teamId, TASK_EDITOR_ROLES);
 
-    await this.prisma.task.delete({ where: { id } });
+    const task = await this.prisma.task.delete({ where: { id } });
     this.events.emitToProject(task.projectId, 'task:deleted', { id });
 
-    await this.logActivity(
-      `"${task.title}" gorevi silindi`,
-      userId,
-      task.project.teamId,
-    );
+    await this.logActivity(`"${task.title}" gorevi silindi`, userId, teamId);
 
     return { message: 'Gorev silindi.' };
+  }
+
+  /** Görev yalnızca aynı ekibin bir üyesine atanabilir (değilse 400). */
+  private async assertAssigneeInTeam(
+    assigneeId: string | undefined,
+    teamId: string,
+  ) {
+    if (!assigneeId) return;
+    if (!(await this.membership.isMember(assigneeId, teamId))) {
+      throw new BadRequestException(
+        'Gorev yalnizca ayni takimin bir uyesine atanabilir.',
+      );
+    }
   }
 
   /** Görev olaylarını, ekip aktivite akışında görünmesi için ekibe bağlar. */
