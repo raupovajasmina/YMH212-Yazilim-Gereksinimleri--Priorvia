@@ -1,4 +1,10 @@
-import { IsString, IsOptional, IsDateString } from 'class-validator';
+import { IsString, IsOptional, IsDateString, IsIn } from 'class-validator';
+import {
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  type TaskPriority,
+  type TaskStatus,
+} from '../../common/domain.constants';
 
 export class CreateTaskDto {
   @IsString()
@@ -9,8 +15,12 @@ export class CreateTaskDto {
   description?: string;
 
   @IsOptional()
-  @IsString()
-  priority?: string;
+  @IsIn(TASK_STATUSES)
+  status?: TaskStatus;
+
+  @IsOptional()
+  @IsIn(TASK_PRIORITIES)
+  priority?: TaskPriority;
 
   @IsOptional()
   @IsDateString()
@@ -34,12 +44,12 @@ export class UpdateTaskDto {
   description?: string;
 
   @IsOptional()
-  @IsString()
-  status?: string;
+  @IsIn(TASK_STATUSES)
+  status?: TaskStatus;
 
   @IsOptional()
-  @IsString()
-  priority?: string;
+  @IsIn(TASK_PRIORITIES)
+  priority?: TaskPriority;
 
   @IsOptional()
   @IsDateString()
