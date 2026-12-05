@@ -147,8 +147,14 @@ check(
       .getElementById('newProjectBtn')
       .classList.contains('requires-editor') &&
     v.w.document
-      .querySelector('#projectsList .db-card-btn')
-      .classList.contains('requires-editor'),
+      .querySelector('#projectsList .db-card-btn[title="Düzenle"]')
+      .classList.contains('requires-editor') &&
+    // dışa aktarma her üyeye açık
+    !v.w.document
+      .querySelector(
+        '#projectsList .db-card-btn[title="CSV olarak indir (Excel)"]',
+      )
+      .className.includes('requires-'),
 );
 v.w.document.getElementById('newProjectBtn').click();
 v.w.document.getElementById('pName').value = 'izinsiz';
