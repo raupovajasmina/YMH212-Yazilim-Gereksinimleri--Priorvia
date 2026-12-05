@@ -162,7 +162,7 @@ olmayan kayıt `404 Not Found` alır.
 | PATCH  | `/api/tasks/:id`                     | Görevi güncelle                                                                                  | PM, MEMBER   |
 | DELETE | `/api/tasks/:id`                     | Görevi sil                                                                                       | PM, MEMBER   |
 | GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                                                                             | Üye          |
-| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri                                                                              | Üye          |
+| GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri (toplam, durumlara göre sayılar, tamamlanma oranı, proje ve üye sayısı)      | Üye          |
 | GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=1–100`, varsayılan 20)                                              | Üye          |
 
 Ek kurallar:

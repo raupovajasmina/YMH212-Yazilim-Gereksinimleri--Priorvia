@@ -54,10 +54,17 @@ export class StatsService {
     });
     const projectIds = projects.map((p) => p.id);
 
-    const [total, done] = await Promise.all([
-      this.prisma.task.count({ where: { projectId: { in: projectIds } } }),
+    const inTeam = { projectId: { in: projectIds } };
+    const [total, done, inProgress, todo] = await Promise.all([
+      this.prisma.task.count({ where: inTeam }),
       this.prisma.task.count({
-        where: { projectId: { in: projectIds }, status: TaskStatus.DONE },
+        where: { ...inTeam, status: TaskStatus.DONE },
+      }),
+      this.prisma.task.count({
+        where: { ...inTeam, status: TaskStatus.IN_PROGRESS },
+      }),
+      this.prisma.task.count({
+        where: { ...inTeam, status: TaskStatus.TODO },
       }),
     ]);
 
@@ -68,6 +75,8 @@ export class StatsService {
     return {
       totalTasks: total,
       completedTasks: done,
+      inProgressTasks: inProgress,
+      todoTasks: todo,
       completionRate: total > 0 ? Math.round((done / total) * 100) : 0,
       totalProjects: projects.length,
       memberCount,
