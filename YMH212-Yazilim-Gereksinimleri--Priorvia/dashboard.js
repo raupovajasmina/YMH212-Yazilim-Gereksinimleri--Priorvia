@@ -42,7 +42,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 /* ── STATE ────────────────────────────────────── */
 var tasks       = [];   /* aktif ekibin tüm projelerinin görevleri — backend'den (GET /tasks/project/:id) */
-var activities  = JSON.parse(localStorage.getItem('priorvia_activity') || '[]');
+var activities  = [];   /* aktif ekibin aktivite akışı — backend'den (GET /stats/team/:teamId/activity) */
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
 var projects    = [];   /* aktif ekibin projeleri — backend'den (GET /projects/team/:teamId) */
 var archived    = JSON.parse(localStorage.getItem('priorvia_archive')  || '[]');
@@ -228,6 +228,7 @@ function refreshTaskViews() {
   renderTeam();
   clearDismissedAlerts();
   updateAlerts();
+  loadActivity();
   if (typeof renderDashChart === 'function') renderDashChart();
 }
 
@@ -323,12 +324,8 @@ document.addEventListener('DOMContentLoaded', function() {
   renderMyProfile();
   updateWelcome();
   updateUserInfo();
-  cleanOldActivities();
-  /* Her 10 dakikada bir eski aktiviteleri temizle */
-  setInterval(function() {
-    cleanOldActivities();
-    renderActivity();
-  }, 10 * 60 * 1000);
+  /* Aktivite zamanlarını ("5 dk önce") dakikada bir tazele */
+  setInterval(renderActivity, 60 * 1000);
   loadTeams();
 });
 
@@ -689,11 +686,9 @@ function saveTask() {
       upsertTask(saved);
       /* Bildirimler backend'de yok: yerel (bkz. addNotif) */
       if (isEdit) {
-        addActivity('"' + title + '" güncellendi', 'orange');
         addNotif('Görev güncellendi: ' + title, 'update');
         showSaveBar('Görev güncellendi.');
       } else {
-        addActivity('Yeni görev: "' + title + '"', 'green');
         addNotif('Yeni görev oluşturuldu: ' + title, 'new');
         showSaveBar('Görev oluşturuldu.');
       }
@@ -723,7 +718,6 @@ function archiveTask(id) {
   archived.push(archivedTask);
   removeTaskLocal(id);
 
-  addActivity('"' + task.title + '" arşive taşındı', 'blue');
   addNotif('"' + task.title + '" PM tarafından onaylanarak arşive taşındı', 'archive');
 
   localStorage.setItem('priorvia_archive', JSON.stringify(archived));
@@ -777,7 +771,6 @@ function deleteArchivedTask(id) {
   if (!confirm('"' + task.title + '" arşivden kalıcı olarak silinecek. Emin misiniz?')) return;
   archived = archived.filter(function(t){ return t.id !== id; });
   localStorage.setItem('priorvia_archive', JSON.stringify(archived));
-  addActivity('"' + task.title + '" arşivden silindi', 'orange');
   renderArchive();
   showSaveBar('Görev arşivden silindi.');
 }
@@ -860,10 +853,8 @@ function saveProject() {
   request
     .then(function() {
       if (editProjId) {
-        addActivity('Proje güncellendi: "' + name + '"', 'blue');
         showSaveBar('Proje güncellendi.');
       } else {
-        addActivity('Yeni proje: "' + name + '"', 'green');
         addNotif('Yeni proje oluşturuldu: ' + name, 'new');
         showSaveBar('Proje oluşturuldu.');
       }
@@ -881,7 +872,6 @@ function deleteProject(id) {
   if (!confirm('"' + proj.name + '" projesi ve tüm görevleri silinecek. Emin misiniz?')) return;
   apiRequest('DELETE', '/projects/' + id)
     .then(function() {
-      addActivity('"' + proj.name + '" projesi silindi', 'orange');
       showSaveBar('Proje silindi.');
       return loadProjects();
     })
@@ -1377,10 +1367,8 @@ function render() {
     else { if (empty) empty.style.display = 'none'; colTasks.forEach(function(task){ list.appendChild(buildCard(task)); }); }
   });
 
-  updateStats();
   updateAssigneeFilter();
   updateAlerts();
-  renderActivity();
   updateNotifBadge();
 }
 
@@ -1451,7 +1439,6 @@ function onDrop(e, col) {
   apiRequest('PATCH', '/tasks/' + id, { status: STATUS_TO_API[col] })
     .then(function(updated) {
       upsertTask(updated);
-      addActivity('"' + task.title + '" → ' + colLabel(col), 'blue');
       /* Aşama 4: PM onayı (pending_approval) yok; şimdilik yalnızca bilgi bildirimi */
       if (col === 'done') addNotif('"' + task.title + '" tamamlandı', 'warn');
       refreshTaskViews();
@@ -1475,23 +1462,10 @@ function deleteTask(id) {
     .then(function() {
       removeTaskLocal(id);
       saveTaskProgress(id, 0);
-      addActivity('"' + task.title + '" silindi', 'orange');
       refreshTaskViews();
       showSaveBar('Görev silindi.');
     })
     .catch(function(err) { showSaveBar(err.message); });
-}
-
-/* ── STATS ────────────────────────────────────── */
-function updateStats() {
-  var total  = tasks.length;
-  var inprog = tasks.filter(function(t){ return t.status === 'inprogress'; }).length;
-  var done   = tasks.filter(function(t){ return t.status === 'done'; }).length;
-  var rate   = total > 0 ? Math.round((done / total) * 100) : 0;
-  setText('statTotal', total); setText('statInProgress', inprog);
-  setText('statDone', done);   setText('statRate', '%' + rate);
-  var bar = document.getElementById('miniProgressFill');
-  if (bar) bar.style.width = rate + '%';
 }
 
 /* ── ALERTS ───────────────────────────────────── */
@@ -1565,40 +1539,54 @@ function clearDismissedAlerts() {
   localStorage.setItem('priorvia_dismissed_alerts', JSON.stringify(dismissed));
 }
 
-/* ── ACTIVITY ─────────────────────────────────── */
-function addActivity(text, color) {
-  var now = Date.now();
-  activities.unshift({ text: text, color: color||'green', time: now });
-  /* 48 saatten eski kayıtları sil */
-  var limit48h = now - (48 * 60 * 60 * 1000);
-  activities = activities.filter(function(a){ return a.time > limit48h; });
-  if (activities.length > 50) activities = activities.slice(0, 50);
-  localStorage.setItem('priorvia_activity', JSON.stringify(activities));
+/* ── AKTİVİTE AKIŞI (backend) ─────────────────────
+   Kayıtları backend tutar (görev, proje ve ekip işlemleri).
+   Yerel arşiv işlemleri backend'de olmadığından akışta görünmez (Aşama 4). */
+var ACTIVITY_LIMIT = 8;
+var _activitySeq = 0;
+var _activityTimer = null;
+
+/** Aktivite akışını yeniler (art arda çağrılar tek isteğe indirilir). */
+function loadActivity() {
+  clearTimeout(_activityTimer);
+  _activityTimer = setTimeout(fetchActivity, 100);
 }
 
-function cleanOldActivities() {
-  var limit48h = Date.now() - (48 * 60 * 60 * 1000);
-  var before = activities.length;
-  activities = activities.filter(function(a){ return a.time > limit48h; });
-  if (activities.length !== before) {
-    localStorage.setItem('priorvia_activity', JSON.stringify(activities));
+function fetchActivity() {
+  var seq = ++_activitySeq;
+  if (!currentTeam) {
+    activities = [];
+    renderActivity();
+    return;
   }
+  apiRequest('GET', '/stats/team/' + currentTeam.id + '/activity?limit=' + ACTIVITY_LIMIT)
+    .then(function(list) {
+      if (seq !== _activitySeq) return; /* daha yeni bir istek var */
+      activities = list;
+      renderActivity();
+    })
+    .catch(function(err) { if (seq === _activitySeq) showSaveBar(err.message); });
 }
+
+function activityColor(action) {
+  if (/silindi|cikarildi/.test(action)) return 'orange';
+  if (/olusturuldu|eklendi|davet/.test(action)) return 'green';
+  return 'blue';
+}
+
 function renderActivity() {
   var list = document.getElementById('activityList');
   if (!list) return;
-  cleanOldActivities();
   if (activities.length === 0) {
     list.innerHTML = '<p class="db-empty-sm">Henüz aktivite yok.</p>';
     return;
   }
-  list.innerHTML = activities.slice(0,8).map(function(a) {
-    var ageHours = (Date.now() - a.time) / 3600000;
-    var expiring = ageHours > 40; /* 40+ saat ise soluk göster */
-    return '<div class="db-activity-item' + (expiring ? ' db-act-expiring' : '') + '">' +
-      '<div class="db-act-dot db-act-' + a.color + '"></div>' +
-      '<div style="flex:1"><div style="font-size:12.5px;color:var(--text-primary)">' + escHtml(a.text) + '</div>' +
-      '<div class="db-act-time">' + timeAgo(a.time) + ' · 48s içinde silinir</div></div>' +
+  list.innerHTML = activities.map(function(a) {
+    var who = a.user ? a.user.name : '';
+    return '<div class="db-activity-item">' +
+      '<div class="db-act-dot db-act-' + activityColor(a.action) + '"></div>' +
+      '<div style="flex:1"><div style="font-size:12.5px;color:var(--text-primary)">' + escHtml(a.action) + '</div>' +
+      '<div class="db-act-time">' + escHtml(who) + (who ? ' · ' : '') + timeAgo(new Date(a.createdAt).getTime()) + '</div></div>' +
     '</div>';
   }).join('');
 }
@@ -1670,7 +1658,6 @@ function saveInvite() {
   btn.disabled = true;
   apiRequest('POST', '/teams/' + currentTeam.id + '/invite', { email: email, role: ROLE_TO_API[role] })
     .then(function(member) {
-      addActivity('"' + member.user.name + '" ekibe davet edildi', 'blue');
       addNotif('"' + member.user.name + '" ekibe katıldı', 'new');
       closeInviteDrawer();
       showSaveBar('"' + member.user.name + '" ekibe eklendi.');
@@ -1692,7 +1679,6 @@ function removeMember(id) {
 
   apiRequest('DELETE', '/teams/' + currentTeam.id + '/members/' + id)
     .then(function() {
-      addActivity('"' + m.name + '" ekipten çıkarıldı', 'orange');
       showSaveBar('Üye çıkarıldı.');
       return loadTeams(currentTeam.id);
     })
@@ -2375,12 +2361,12 @@ function sttClearArchive() {
 
 function sttResetAll() {
   /* Yalnızca yerel veriler: görev/proje/ekip sunucuda, buradan silinmez */
-  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv, bildirimler, aktivite) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
+  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv, bildirimler) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
   ['priorvia_tasks','priorvia_projects','priorvia_team','priorvia_archive',
    'priorvia_notifs','priorvia_activity'].forEach(function(k){
     localStorage.removeItem(k);
   });
-  archived=[]; notifications=[]; activities=[];
+  archived=[]; notifications=[];
   loadTasks(); renderNotificationsFull(); renderArchive();
   showSaveBar('Yerel veriler sıfırlandı.');
 }
@@ -2570,23 +2556,41 @@ function applyProjectFilter() {
   });
 }
 
+/* ── PANO İSTATİSTİKLERİ (backend) ────────────────
+   Proje seçiliyse GET /stats/project/:id, değilse GET /stats/team/:teamId.
+   Not: yalnızca bu tarayıcıda arşivlenen görevler (Aşama 4) sayıma dahildir. */
+var _statsSeq = 0;
+var _statsTimer = null;
+
 function updateDashStats() {
-  var filtered = dashSelectedProject
-    ? tasks.filter(function(t){ return t.projectId === dashSelectedProject; })
-    : tasks;
-  var total  = filtered.length;
-  var inprog = filtered.filter(function(t){ return t.status === 'inprogress'; }).length;
-  var done   = filtered.filter(function(t){ return t.status === 'done'; }).length;
-  var rate   = total > 0 ? Math.round((done / total) * 100) : 0;
-  setText('statTotal',      total);
-  setText('statInProgress', inprog);
-  setText('statDone',       done);
-  setText('statRate',       '%' + rate);
-  var bar = document.getElementById('miniProgressFill');
-  if (bar) bar.style.width = rate + '%';
-  /* Proje label */
   var proj = projects.find(function(p){ return p.id === dashSelectedProject; });
   setText('chartProjLabel', proj ? proj.name : 'Tüm Projeler');
+  clearTimeout(_statsTimer);
+  _statsTimer = setTimeout(fetchDashStats, 100); /* art arda render'lar tek istek */
+}
+
+function fetchDashStats() {
+  var seq = ++_statsSeq;
+  if (!currentTeam) { showDashStats({ total: 0, inProgress: 0, done: 0, rate: 0 }); return; }
+  var req = dashSelectedProject
+    ? apiRequest('GET', '/stats/project/' + dashSelectedProject).then(function(s) {
+        return { total: s.total, inProgress: s.inProgress, done: s.done, rate: s.completionRate };
+      })
+    : apiRequest('GET', '/stats/team/' + currentTeam.id).then(function(s) {
+        return { total: s.totalTasks, inProgress: s.inProgressTasks, done: s.completedTasks, rate: s.completionRate };
+      });
+  req
+    .then(function(st) { if (seq === _statsSeq) showDashStats(st); })
+    .catch(function(err) { if (seq === _statsSeq) showSaveBar(err.message); });
+}
+
+function showDashStats(st) {
+  setText('statTotal',      st.total);
+  setText('statInProgress', st.inProgress);
+  setText('statDone',       st.done);
+  setText('statRate',       '%' + st.rate);
+  var bar = document.getElementById('miniProgressFill');
+  if (bar) bar.style.width = st.rate + '%';
 }
 
 var _reviewTaskId = null;

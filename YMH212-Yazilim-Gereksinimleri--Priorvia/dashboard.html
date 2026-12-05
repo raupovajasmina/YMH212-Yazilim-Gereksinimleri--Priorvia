@@ -254,6 +254,15 @@
             </div>
           </div>
 
+          <!-- Aktivite Akışı (backend: GET /stats/team/:teamId/activity) -->
+          <div class="db-panel-card">
+            <div class="db-panel-head">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--green-600)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Aktivite Akışı
+            </div>
+            <div id="activityList"><p class="db-empty-sm">Henüz aktivite yok.</p></div>
+          </div>
+
         </aside>
       </div>
     </main>
@@ -916,7 +925,7 @@
             <div class="stt-danger-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
               <div>
                 <div class="stt-danger-title">Hesabı Sıfırla</div>
-                <div class="stt-danger-desc">Bu tarayıcıdaki yerel veriler (arşiv, bildirimler, aktivite) silinir. Sunucudaki görev, proje ve ekip verileri etkilenmez.</div>
+                <div class="stt-danger-desc">Bu tarayıcıdaki yerel veriler (arşiv, bildirimler) silinir. Sunucudaki görev, proje ve ekip verileri etkilenmez.</div>
               </div>
               <button class="stt-danger-btn stt-danger-btn--hard" onclick="sttResetAll()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.93"/></svg>
