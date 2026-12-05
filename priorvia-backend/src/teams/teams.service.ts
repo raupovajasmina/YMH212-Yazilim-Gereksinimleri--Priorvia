@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MembershipService } from '../membership/membership.service';
 import { EventsGateway } from '../events/events.gateway';
 import { publicUserSelect } from '../common/public-user.select';
-import { TeamRole } from '../common/domain.constants';
+import { TeamRole, ACTIVITY_TEXT } from '../common/domain.constants';
 
 @Injectable()
 export class TeamsService {
@@ -73,9 +73,10 @@ export class TeamsService {
     this.events.emitToUser(user.id, 'membership:added', { teamId });
 
     await this.logActivity(
-      `${user.name} ekibe davet edildi`,
+      ACTIVITY_TEXT.invited(user.name),
       inviterId,
       teamId,
+      user.id,
     );
 
     return member;
@@ -107,9 +108,10 @@ export class TeamsService {
     this.events.emitToTeam(teamId, 'member:removed', { teamId, userId });
 
     await this.logActivity(
-      `${member.user.name} ekipten çıkarıldı`,
+      ACTIVITY_TEXT.removed(member.user.name),
       removerId,
       teamId,
+      userId,
     );
 
     return { message: 'Üye ekipten çıkarıldı.' };
@@ -143,9 +145,10 @@ export class TeamsService {
     this.events.emitToTeam(teamId, 'member:updated', { teamId, userId, role });
 
     await this.logActivity(
-      `${member.user.name} kullanıcısının rolü ${role} olarak değiştirildi`,
+      ACTIVITY_TEXT.roleChanged(member.user.name, role),
       changerId,
       teamId,
+      userId,
     );
 
     return updated;
@@ -176,7 +179,15 @@ export class TeamsService {
     }
   }
 
-  private async logActivity(action: string, userId: string, teamId: string) {
-    await this.prisma.activityLog.create({ data: { action, userId, teamId } });
+  /** subjectUserId: metninde adı geçen kişi (hesap silinince ad anonimleştirilir). */
+  private async logActivity(
+    action: string,
+    userId: string,
+    teamId: string,
+    subjectUserId?: string,
+  ) {
+    await this.prisma.activityLog.create({
+      data: { action, userId, teamId, subjectUserId },
+    });
   }
 }

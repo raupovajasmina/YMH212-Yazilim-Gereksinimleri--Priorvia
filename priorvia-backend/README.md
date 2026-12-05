@@ -135,6 +135,7 @@ erDiagram
   User |o--o{ Task : "oluşturan (creator)"
   Team ||--o{ ActivityLog : "aktivite akışı"
   User |o--o{ ActivityLog : "yapan"
+  User |o--o{ ActivityLog : "ilgili kişi (subject)"
   User ||--o{ Notification : "bildirimler"
   Task |o--o{ Notification : "ilgili görev"
   User |o--o{ Task : "arşiv onayı isteyen"
@@ -148,7 +149,7 @@ erDiagram
 | `Project`       | Ekibe ait proje: ad, açıklama, renk, bitiş tarihi, bütçe.                                                                                                                                        |
 | `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.                                                                                                |
 | `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi; arşiv tarihi (`archivedAt`) ve bekleyen arşiv onayı (`approvalRequested`, isteyen kişi). |
-| `ActivityLog`   | Ekip aktivite akışı kayıtları.                                                                                                                                                                   |
+| `ActivityLog`   | Ekip aktivite akışı kayıtları: yapan (`userId`) ve metninde adı geçen kişi (`subjectUserId`, ör. davet edilen).                                                                                  |
 | `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor, arşiv onayı istendi/onaylandı/reddedildi); okundu bilgisi ve tekrar anahtarı.                                                 |
 
 ## API uç noktaları
@@ -220,6 +221,13 @@ Ek kurallar:
   görevler atanmamış olur, oluşturduğu görevler ve aktivite kayıtları kalır (kullanıcı alanı boşalır).
   Ekiplere `member:removed`, etkilenen görevler için `task:updated` gider; açık socket bağlantıları
   kapatılır ve eski token `401` alır.
+- KVKK: hesap silinince aktivite kayıtlarında kişinin adı `Silinmiş kullanıcı` olur — kişiye bağlı
+  kayıtlarda (`subjectUserId`: davet, rol değişikliği, ekipten çıkarma) ad kalıptaki yerinden
+  değiştirilir (kişi adını sonradan değiştirmiş olsa da). Bu alandan önce yazılmış eski kayıtlar aynı
+  kalıplarla tam eşleşmeyle bulunur; aynı adda başka bir kullanıcı varsa yalnızca kişinin üyesi olup
+  o adda başka üyesi olmayan ekiplerdeki kayıtlar değiştirilir. Kişinin yaptığı işlemlerde yapan
+  alanı boşalır (arayüz `Silinmiş kullanıcı` gösterir). Görev/proje başlıkları gibi kullanıcıların
+  yazdığı metinlere dokunulmaz.
 - Dışa aktarma: CSV, Excel'in Türkçe karakterleri doğru açması için UTF-8 BOM ile başlar; alan
   ayırıcı `;` (Türkçe Excel'de virgül ondalık ayırıcıdır), satır sonu CRLF. `=`, `+`, `-`, `@` ile
   başlayan hücrelerin başına `'` eklenir (CSV/formül enjeksiyonu). Dosya adı

@@ -158,6 +158,19 @@ check(
   members.length === 1 && members[0].userId === pm.id,
 );
 
+// PM'in aktivite akışı: silinen kişinin adı geçmez
+await P.w.loadActivity();
+await until(() =>
+  txt(d, 'activityList').includes('Silinmiş kullanıcı ekibe davet edildi'),
+);
+const actText = txt(d, 'activityList');
+check(
+  'aktivite: silinen kişinin adı "Silinmiş kullanıcı" ile değişti',
+  !actText.includes('Hesap Arkadas') &&
+    actText.includes('Silinmiş kullanıcı · '),
+  actText.slice(0, 200),
+);
+
 check(
   'sayfa hatası yok',
   P.errors.length === 0 && M.errors.length === 0,

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { bodyOf, E2eContext, TestUser, waitFor } from './e2e-helpers';
 
 interface Me {
@@ -214,7 +216,7 @@ describe('Kullanıcı hesabı /users/me (e2e)', () => {
       await ctx.call('get', `/stats/team/${sharedTeam}/activity`, pm),
     );
     expect(activity[0]).toMatchObject({
-      action: 'ayrilan hesabını sildi ve ekipten ayrıldı',
+      action: 'Silinmiş kullanıcı hesabını sildi ve ekipten ayrıldı',
       user: null,
     });
     expect(activity.some((a) => a.action.includes('"Onun görevi"'))).toBe(true);
@@ -224,6 +226,149 @@ describe('Kullanıcı hesabı /users/me (e2e)', () => {
     expect(
       (await ctx.call('get', `/projects/${soloProject}`, other)).status,
     ).toBe(404);
+  });
+
+  describe('KVKK: silinen kişinin adı aktivite kayıtlarından çıkarılır', () => {
+    const uniq = () => `Kvkk ${randomUUID().slice(0, 8)}`;
+    const actions = async (teamId: string, viewer: TestUser) =>
+      bodyOf<{ action: string; user: { id: string } | null }[]>(
+        await ctx.call(
+          'get',
+          `/stats/team/${teamId}/activity?limit=100`,
+          viewer,
+        ),
+      );
+    const registerNamed = async (name: string) => {
+      const u = await ctx.register('gecici');
+      await ctx.call('patch', '/users/me', u, { name });
+      return { ...u, name };
+    };
+
+    it('kişiyle ilgili kayıtlar (davet, rol, çıkarma) ve kendi işlemleri; ad sonradan değişmiş olsa da', async () => {
+      const oldName = uniq();
+      const newName = uniq();
+      const pm = await ctx.register('kvkkpm');
+      const other = await registerNamed(uniq());
+      const leaver = await registerNamed(oldName);
+
+      // Ekip T: davet, rol değişikliği, leaver'ın kendi işlemi; başkasının kaydı
+      const teamT = await team(pm, 'KVKK T', leaver, other);
+      await ctx.call('patch', `/teams/${teamT}/members/${leaver.id}`, pm, {
+        role: 'VIEWER',
+      });
+      // ad değişir: sonraki kayıtlarda yeni ad geçer
+      await ctx.call('patch', '/users/me', leaver, { name: newName });
+      await ctx.call('patch', `/teams/${teamT}/members/${leaver.id}`, pm, {
+        role: 'MEMBER',
+      });
+      const projectId = bodyOf<{ id: string }>(
+        await ctx.call('post', '/projects', pm, { name: 'P', teamId: teamT }),
+      ).id;
+      await ctx.call('post', '/tasks', leaver, {
+        projectId,
+        title: 'Kendi görevi',
+      });
+      // kullanıcıların yazdığı başlıklara dokunulmaz
+      await ctx.call('post', '/tasks', pm, {
+        projectId,
+        title: `${newName} için not`,
+      });
+
+      // Ekip R: davet edilip çıkarıldı (artık üye değil)
+      const teamR = await team(pm, 'KVKK R', leaver);
+      await ctx.call('delete', `/teams/${teamR}/members/${leaver.id}`, pm);
+
+      const del = await ctx.call('delete', '/users/me', leaver, {
+        password: 'secret123',
+      });
+      expect(del.status).toBe(200);
+
+      const t = await actions(teamT, pm);
+      const texts = t.map((a) => a.action);
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          'Silinmiş kullanıcı ekibe davet edildi',
+          'Silinmiş kullanıcı kullanıcısının rolü VIEWER olarak değiştirildi',
+          'Silinmiş kullanıcı kullanıcısının rolü MEMBER olarak değiştirildi',
+          'Silinmiş kullanıcı hesabını sildi ve ekipten ayrıldı',
+          `${other.name} ekibe davet edildi`,
+          `"${newName} için not" görevi oluşturuldu`,
+        ]),
+      );
+      // eski ve yeni ad yalnızca kullanıcının yazdığı başlıkta kalır
+      const leaks = texts.filter(
+        (x) => x.includes(oldName) || x.includes(newName),
+      );
+      expect(leaks).toEqual([`"${newName} için not" görevi oluşturuldu`]);
+      // kendi işlemi: metin aynı, yapan boş (arayüz "Silinmiş kullanıcı" gösterir)
+      expect(
+        t.find((a) => a.action === '"Kendi görevi" görevi oluşturuldu')?.user,
+      ).toBeNull();
+
+      const r = (await actions(teamR, pm)).map((a) => a.action);
+      expect(r).toEqual(
+        expect.arrayContaining([
+          'Silinmiş kullanıcı ekibe davet edildi',
+          'Silinmiş kullanıcı ekipten çıkarıldı',
+        ]),
+      );
+      expect(r.some((x) => x.includes(oldName))).toBe(false);
+
+      const prisma = ctx.app.get(PrismaService);
+      expect(
+        await prisma.activityLog.count({ where: { subjectUserId: leaver.id } }),
+      ).toBe(0);
+    });
+
+    it('alan eklenmeden önceki eski kayıtlar: ad tekse hepsi, aynı adda başkası varsa yalnızca güvenli ekipler', async () => {
+      const prisma = ctx.app.get(PrismaService);
+      const legacy = (action: string, teamId: string) =>
+        prisma.activityLog.create({ data: { action, teamId } }); // subjectUserId yok
+
+      // 1) Ad tek: kişinin artık üyesi olmadığı ekipteki eski kayıt da değişir
+      const solo = uniq();
+      const pm = await ctx.register('eskipm');
+      const a = await registerNamed(solo);
+      const teamA = await team(pm, 'Eski A', a);
+      const teamGone = await team(pm, 'Eski B');
+      await legacy(`${solo} ekibe davet edildi`, teamA);
+      await legacy(`${solo} ekipten çıkarıldı`, teamGone);
+      await ctx.call('delete', '/users/me', a, { password: 'secret123' });
+      const textsA = (await actions(teamA, pm)).map((x) => x.action);
+      expect(textsA.filter((x) => x.includes(solo))).toEqual([]);
+      expect(
+        textsA.filter((x) => x === 'Silinmiş kullanıcı ekibe davet edildi'),
+      ).toHaveLength(2); // bağlı davet kaydı + eski kayıt
+      expect((await actions(teamGone, pm)).map((x) => x.action)).toContain(
+        'Silinmiş kullanıcı ekipten çıkarıldı',
+      );
+
+      // 2) Aynı adda iki kişi: belirsiz kayıtlara dokunulmaz
+      const shared = uniq();
+      const leaver = await registerNamed(shared);
+      const twin = await registerNamed(shared);
+      const mine = await team(pm, 'Benim', leaver);
+      const both = await team(pm, 'İkimiz', leaver, twin);
+      const twins = await team(pm, 'Onun', twin);
+      await legacy(`${shared} ekibe davet edildi`, mine);
+      await legacy(`${shared} ekibe davet edildi`, both);
+      await legacy(`${shared} ekibe davet edildi`, twins);
+      await ctx.call('delete', '/users/me', leaver, { password: 'secret123' });
+
+      const count = async (teamId: string, text: string) =>
+        (await actions(teamId, pm)).filter((x) => x.action === text).length;
+      const named = `${shared} ekibe davet edildi`;
+      const anon = 'Silinmiş kullanıcı ekibe davet edildi';
+      // yalnızca kişinin olduğu ekip: bağlı + eski kayıt anonim
+      expect(await count(mine, named)).toBe(0);
+      expect(await count(mine, anon)).toBe(2);
+      // ikisinin de olduğu ekip: kişinin bağlı kaydı anonim; eski kayıt belirsiz, kalır
+      expect(await count(both, anon)).toBe(1);
+      expect(await count(both, named)).toBe(2); // ikizin daveti + eski kayıt
+      // yalnızca ikizin olduğu ekip: hiçbir şey değişmez
+      expect(await count(twins, named)).toBe(2);
+      expect(await count(twins, anon)).toBe(0);
+    });
   });
 
   it('girişsiz istekler 401', async () => {

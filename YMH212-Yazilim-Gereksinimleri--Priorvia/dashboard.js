@@ -1948,7 +1948,7 @@ function renderActivity() {
     return;
   }
   list.innerHTML = activities.map(function(a) {
-    var who = a.user ? a.user.name : '';
+    var who = a.user ? a.user.name : 'Silinmiş kullanıcı'; /* hesabı silinen kişi (KVKK) */
     return '<div class="db-activity-item">' +
       '<div class="db-act-dot db-act-' + activityColor(a.action) + '"></div>' +
       '<div style="flex:1"><div style="font-size:12.5px;color:var(--text-primary)">' + escHtml(a.action) + '</div>' +

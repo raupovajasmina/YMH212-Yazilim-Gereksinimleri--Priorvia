@@ -19,6 +19,21 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   DONE: 'Tamamlandı',
 };
 
+/** Hesabı silinen kişinin aktivite kayıtlarında adının yerine geçen metin (KVKK). */
+export const DELETED_USER_LABEL = 'Silinmiş kullanıcı';
+
+/**
+ * Aktivite kayıtlarında kişi adı geçen metinler. Kayıt yazılırken ve hesap
+ * silinince (eski kayıtları tam eşleşmeyle bulmak için) aynı kalıplar kullanılır.
+ */
+export const ACTIVITY_TEXT = {
+  invited: (name: string) => `${name} ekibe davet edildi`,
+  removed: (name: string) => `${name} ekipten çıkarıldı`,
+  roleChanged: (name: string, role: string) =>
+    `${name} kullanıcısının rolü ${role} olarak değiştirildi`,
+  accountDeleted: (name: string) => `${name} hesabını sildi ve ekipten ayrıldı`,
+};
+
 /** Görev öncelikleri. */
 export const TaskPriority = {
   HIGH: 'HIGH',

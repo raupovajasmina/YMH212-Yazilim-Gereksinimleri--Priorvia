@@ -6,7 +6,13 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
-import { TeamRole } from '../common/domain.constants';
+import {
+  ACTIVITY_TEXT,
+  DELETED_USER_LABEL,
+  TEAM_ROLES,
+  TeamRole,
+} from '../common/domain.constants';
+import type { Prisma } from '@prisma/client';
 import { TASK_INCLUDE } from '../tasks/tasks.service';
 import { ChangePasswordDto, DeleteMeDto, UpdateMeDto } from './dto/user.dto';
 
@@ -124,22 +130,26 @@ export class UsersService {
       select: { id: true },
     });
 
-    await this.prisma.$transaction([
-      this.prisma.task.updateMany({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.task.updateMany({
         where: { assigneeId: userId },
         data: { assigneeId: null },
-      }),
-      this.prisma.team.deleteMany({ where: { id: { in: soleTeams } } }),
-      this.prisma.user.delete({ where: { id: userId } }),
-      ...sharedTeams.map((teamId) =>
-        this.prisma.activityLog.create({
-          data: {
-            action: `${user.name} hesabını sildi ve ekipten ayrıldı`,
-            teamId,
-          },
-        }),
-      ),
-    ]);
+      });
+      // KVKK: kişinin adı aktivite metinlerinden silinir (hesap silinmeden önce)
+      await this.anonymizeActivity(
+        tx,
+        user,
+        memberships.map((m) => m.teamId),
+      );
+      await tx.team.deleteMany({ where: { id: { in: soleTeams } } });
+      await tx.user.delete({ where: { id: userId } });
+      await tx.activityLog.createMany({
+        data: sharedTeams.map((teamId) => ({
+          action: ACTIVITY_TEXT.accountDeleted(DELETED_USER_LABEL),
+          teamId,
+        })),
+      });
+    });
 
     this.events.disconnectUser(userId);
     for (const teamId of sharedTeams) {
@@ -157,6 +167,71 @@ export class UsersService {
     return { message: 'Hesabınız silindi.' };
   }
 
+  /**
+   * Hesabı silinen kişinin adını aktivite kayıtlarında "Silinmiş kullanıcı" ile
+   * değiştirir:
+   * - Kişiye bağlı kayıtlar (subjectUserId): ör. "X ekibe davet edildi".
+   * - Bu alan eklenmeden önce yazılmış eski kayıtlar: ekip kalıplarıyla tam
+   *   eşleşen metinler (ACTIVITY_TEXT). Aynı adda başka bir kullanıcı varsa
+   *   yalnızca kişinin üyesi olduğu ve o adda başka üyesi olmayan ekiplerdeki
+   *   kayıtlar değiştirilir (başkasının kaydına dokunmamak için).
+   * Kişinin yaptığı işlemlerin metninde adı geçmez (yapan, user ilişkisidir ve
+   * hesap silinince boşalır; arayüz "Silinmiş kullanıcı" gösterir). Görev ve
+   * proje başlıkları gibi kullanıcıların yazdığı metinlere dokunulmaz.
+   */
+  private async anonymizeActivity(
+    tx: Prisma.TransactionClient,
+    user: { id: string; name: string },
+    memberTeamIds: string[],
+  ) {
+    const { id, name } = user;
+    const linked = await tx.activityLog.findMany({
+      where: { subjectUserId: id },
+      select: { id: true, action: true },
+    });
+
+    const legacyTexts = [
+      ACTIVITY_TEXT.invited(name),
+      ACTIVITY_TEXT.removed(name),
+      ACTIVITY_TEXT.accountDeleted(name),
+      ...TEAM_ROLES.map((r) => ACTIVITY_TEXT.roleChanged(name, r)),
+    ];
+    const namesakes = await tx.user.count({
+      where: { name, id: { not: id } },
+    });
+    let legacyTeams: string[] | undefined; // undefined → tüm ekipler
+    if (namesakes > 0) {
+      const shared = await tx.teamMember.findMany({
+        where: {
+          teamId: { in: memberTeamIds },
+          userId: { not: id },
+          user: { name },
+        },
+        select: { teamId: true },
+      });
+      const ambiguous = new Set(shared.map((m) => m.teamId));
+      legacyTeams = memberTeamIds.filter((t) => !ambiguous.has(t));
+    }
+    const legacy = await tx.activityLog.findMany({
+      where: {
+        subjectUserId: null,
+        action: { in: legacyTexts },
+        ...(legacyTeams ? { teamId: { in: legacyTeams } } : {}),
+      },
+      select: { id: true, action: true },
+    });
+
+    for (const log of [...linked, ...legacy]) {
+      await tx.activityLog.update({
+        where: { id: log.id },
+        data: {
+          action: anonymizeActivityText(log.action, name),
+          subjectUserId: null,
+        },
+      });
+    }
+  }
+
   private async assertPassword(
     userId: string,
     password: string,
@@ -171,4 +246,34 @@ export class UsersService {
     }
     return user;
   }
+}
+
+const NAME = '\u0000';
+const ROLE = '\u0001';
+const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** ACTIVITY_TEXT kalıplarından üretilen, adı (1. grup) yakalayan ifadeler. */
+const ACTIVITY_PATTERNS = [
+  ACTIVITY_TEXT.invited(NAME),
+  ACTIVITY_TEXT.removed(NAME),
+  ACTIVITY_TEXT.accountDeleted(NAME),
+  ACTIVITY_TEXT.roleChanged(NAME, ROLE),
+].map(
+  (t) =>
+    new RegExp(
+      '^' + escapeRegExp(t).replace(NAME, '(.+)').replace(ROLE, '(\\S+)') + '$',
+    ),
+);
+
+/**
+ * Kayıt metnindeki kişi adını "Silinmiş kullanıcı" yapar. Ad, kalıptaki
+ * yerinden değiştirilir; böylece kişi adını sonradan değiştirmiş olsa da
+ * (kayıtta eski adı geçer) ve ad metnin başka bir parçasına benzese de doğru
+ * çalışır. Kalıba uymayan metinde adın geçtiği yerler değiştirilir.
+ */
+export function anonymizeActivityText(action: string, name: string): string {
+  for (const re of ACTIVITY_PATTERNS) {
+    const m = re.exec(action);
+    if (m) return DELETED_USER_LABEL + action.slice(m[1].length);
+  }
+  return action.split(name).join(DELETED_USER_LABEL);
 }

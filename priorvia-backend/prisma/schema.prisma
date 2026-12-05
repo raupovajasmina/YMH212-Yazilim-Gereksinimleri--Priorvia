@@ -20,7 +20,8 @@ model User {
   projectMemberships ProjectMember[]
   assignedTasks      Task[]          @relation("AssignedTo")
   createdTasks       Task[]          @relation("CreatedBy")
-  activityLogs       ActivityLog[]
+  activityLogs       ActivityLog[]   @relation("ActivityActor")
+  activitySubjects   ActivityLog[]   @relation("ActivitySubject")
   notifications      Notification[]
   approvalRequests   Task[]          @relation("ApprovalRequestedBy")
 }
@@ -105,14 +106,20 @@ model Task {
 }
 
 model ActivityLog {
-  id        String   @id @default(uuid())
-  action    String
+  id            String   @id @default(uuid())
+  action        String
   /// Hesabını silen kullanıcının kayıtları ekip geçmişinde kalır (kullanıcı boş).
-  userId    String?
-  teamId    String?
-  createdAt DateTime @default(now())
+  userId        String?
+  /// Kaydın metninde adı geçen kişi (ör. "X ekibe davet edildi"). Hesap silinince
+  /// bu kayıtlardaki ad "Silinmiş kullanıcı" ile değiştirilir (KVKK).
+  subjectUserId String?
+  teamId        String?
+  createdAt     DateTime @default(now())
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user    User? @relation("ActivityActor", fields: [userId], references: [id], onDelete: SetNull)
+  subject User? @relation("ActivitySubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
+
+  @@index([subjectUserId])
 }
 
 /// Kullanıcıya özel bildirim (görev atama, teslim tarihi yaklaşıyor, arşiv onayı...).
