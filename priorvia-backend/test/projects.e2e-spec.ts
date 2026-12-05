@@ -30,12 +30,19 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     await ctx.call('post', `/teams/${teamId}/invite`, pm, {
       email: member.email,
     });
-    await ctx.call('post', `/teams/${teamId}/invite`, pm, {
+    const inv = await ctx.call('post', `/teams/${teamId}/invite`, pm, {
       email: viewer.email,
-    });
-    await ctx.call('patch', `/teams/${teamId}/members/${viewer.id}`, pm, {
       role: 'VIEWER',
     });
+    expect(bodyOf<{ role: string }>(inv).role).toBe('VIEWER');
+  });
+
+  it('davette geçersiz rol → 400', async () => {
+    const res = await ctx.call('post', `/teams/${teamId}/invite`, pm, {
+      email: outsider.email,
+      role: 'OWNER',
+    });
+    expect(res.status).toBe(400);
   });
 
   afterAll(() => ctx.close());

@@ -39,7 +39,7 @@ export class TeamsController {
     @Body() dto: InviteMemberDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.teamsService.inviteMember(teamId, dto.email, user.id);
+    return this.teamsService.inviteMember(teamId, dto.email, user.id, dto.role);
   }
 
   @Patch(':id/members/:userId')

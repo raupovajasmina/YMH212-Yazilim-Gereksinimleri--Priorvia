@@ -42,8 +42,13 @@ export class TeamsService {
     });
   }
 
-  /** Yalnızca PM davet edebilir. */
-  async inviteMember(teamId: string, inviteeEmail: string, inviterId: string) {
+  /** Yalnızca PM davet edebilir; rol verilmezse MEMBER. */
+  async inviteMember(
+    teamId: string,
+    inviteeEmail: string,
+    inviterId: string,
+    role: TeamRole = TeamRole.MEMBER,
+  ) {
     await this.membership.assertRole(inviterId, teamId, [TeamRole.PM]);
 
     const user = await this.prisma.user.findUnique({
@@ -57,7 +62,7 @@ export class TeamsService {
     }
 
     const member = await this.prisma.teamMember.create({
-      data: { userId: user.id, teamId, role: TeamRole.MEMBER },
+      data: { userId: user.id, teamId, role },
       include: { user: { select: publicUserSelect } },
     });
 
