@@ -14,6 +14,7 @@ import {
   NotificationType,
   TaskStatus,
   TeamRole,
+  NOTIFICATION_TEXT,
 } from '../common/domain.constants';
 import { TASK_INCLUDE } from './tasks.service';
 
@@ -68,8 +69,9 @@ export class TaskArchiveService {
       await this.notifications.notify({
         userId: pm.userId,
         type: NotificationType.APPROVAL_REQUESTED,
-        message: `${actor.name}, "${task.title}" görevi için arşiv onayı istiyor.`,
+        message: NOTIFICATION_TEXT.approvalRequested(actor.name, task.title),
         taskId: id,
+        actorId: actor.id,
       });
     }
     return updated;
@@ -95,7 +97,7 @@ export class TaskArchiveService {
       task,
       actor,
       NotificationType.APPROVAL_APPROVED,
-      `${actor.name}, "${task.title}" görevinin arşivlenmesini onayladı.`,
+      NOTIFICATION_TEXT.approvalApproved(actor.name, task.title),
     );
     return updated;
   }
@@ -121,7 +123,7 @@ export class TaskArchiveService {
       task,
       actor,
       NotificationType.APPROVAL_REJECTED,
-      `${actor.name}, "${task.title}" görevinin arşiv isteğini reddetti.`,
+      NOTIFICATION_TEXT.approvalRejected(actor.name, task.title),
     );
     return updated;
   }
@@ -206,6 +208,7 @@ export class TaskArchiveService {
       type,
       message,
       taskId: task.id,
+      actorId: actor.id,
     });
   }
 

@@ -138,6 +138,7 @@ erDiagram
   User |o--o{ ActivityLog : "ilgili kişi (subject)"
   User ||--o{ Notification : "bildirimler"
   Task |o--o{ Notification : "ilgili görev"
+  User |o--o{ Notification : "doğuran kişi (actor)"
   User |o--o{ Task : "arşiv onayı isteyen"
 ```
 
@@ -150,7 +151,7 @@ erDiagram
 | `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.                                                                                                |
 | `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi; arşiv tarihi (`archivedAt`) ve bekleyen arşiv onayı (`approvalRequested`, isteyen kişi). |
 | `ActivityLog`   | Ekip aktivite akışı kayıtları: yapan (`userId`) ve metninde adı geçen kişi (`subjectUserId`, ör. davet edilen).                                                                                  |
-| `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor, arşiv onayı istendi/onaylandı/reddedildi); okundu bilgisi ve tekrar anahtarı.                                                 |
+| `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor, arşiv onayı istendi/onaylandı/reddedildi); okundu bilgisi, tekrar anahtarı ve bildirimi doğuran kişi (`actorId`).             |
 
 ## API uç noktaları
 
@@ -228,6 +229,12 @@ Ek kurallar:
   o adda başka üyesi olmayan ekiplerdeki kayıtlar değiştirilir. Kişinin yaptığı işlemlerde yapan
   alanı boşalır (arayüz `Silinmiş kullanıcı` gösterir). Görev/proje başlıkları gibi kullanıcıların
   yazdığı metinlere dokunulmaz.
+- KVKK, bildirimler: başka kullanıcıların bildirimlerinde de kişinin adı `Silinmiş kullanıcı` olur
+  (ör. `Silinmiş kullanıcı size "Rapor" görevini atadı.`). Kişiye bağlı bildirimler (`actorId`) ve
+  bu alandan önceki eski bildirimler aynı kurallarla işlenir; eski bildirimlerde aynı adda başka bir
+  kullanıcı varsa yalnızca kişiyle ekip paylaşan ve o adlı diğer kişiyle hiç ekip paylaşmayan
+  alıcılarınkiler değiştirilir. Kişi adı geçen metin kalıpları `ACTIVITY_TEXT` ve
+  `NOTIFICATION_TEXT`'te (`src/common/domain.constants.ts`), anonimleştirme `src/users/anonymize.ts`'tedir.
 - Dışa aktarma: CSV, Excel'in Türkçe karakterleri doğru açması için UTF-8 BOM ile başlar; alan
   ayırıcı `;` (Türkçe Excel'de virgül ondalık ayırıcıdır), satır sonu CRLF. `=`, `+`, `-`, `@` ile
   başlayan hücrelerin başına `'` eklenir (CSV/formül enjeksiyonu). Dosya adı

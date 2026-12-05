@@ -3,7 +3,11 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
-import { NotificationType, TaskStatus } from '../common/domain.constants';
+import {
+  NotificationType,
+  TaskStatus,
+  NOTIFICATION_TEXT,
+} from '../common/domain.constants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Listelemede dönen en fazla bildirim sayısı. */
@@ -16,6 +20,8 @@ export interface NewNotification {
   taskId?: string;
   /** Doluysa aynı anahtarla ikinci bildirim oluşturulmaz. */
   dedupeKey?: string;
+  /** Bildirimi doğuran kişi (metinde adı geçiyorsa; KVKK anonimleştirmesi için). */
+  actorId?: string;
 }
 
 /**
@@ -91,8 +97,9 @@ export class NotificationsService {
     return this.notify({
       userId: assigneeId,
       type: NotificationType.TASK_ASSIGNED,
-      message: `${actor.name} size "${task.title}" görevini atadı.`,
+      message: NOTIFICATION_TEXT.assigned(actor.name, task.title),
       taskId: task.id,
+      actorId: actor.id,
     });
   }
 

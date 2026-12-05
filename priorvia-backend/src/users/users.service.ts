@@ -15,6 +15,11 @@ import {
 import type { Prisma } from '@prisma/client';
 import { TASK_INCLUDE } from '../tasks/tasks.service';
 import { ChangePasswordDto, DeleteMeDto, UpdateMeDto } from './dto/user.dto';
+import {
+  anonymizeActivityText,
+  anonymizeNotificationText,
+  isNotificationBy,
+} from './anonymize';
 
 const ME_SELECT = {
   id: true,
@@ -135,12 +140,10 @@ export class UsersService {
         where: { assigneeId: userId },
         data: { assigneeId: null },
       });
-      // KVKK: kişinin adı aktivite metinlerinden silinir (hesap silinmeden önce)
-      await this.anonymizeActivity(
-        tx,
-        user,
-        memberships.map((m) => m.teamId),
-      );
+      // KVKK: kişinin adı aktivite ve bildirim metinlerinden silinir (hesap silinmeden önce)
+      const memberTeamIds = memberships.map((m) => m.teamId);
+      await this.anonymizeActivity(tx, user, memberTeamIds);
+      await this.anonymizeNotifications(tx, user, memberTeamIds);
       await tx.team.deleteMany({ where: { id: { in: soleTeams } } });
       await tx.user.delete({ where: { id: userId } });
       await tx.activityLog.createMany({
@@ -232,6 +235,71 @@ export class UsersService {
     }
   }
 
+  /**
+   * Başka kullanıcıların bildirimlerinde hesabı silinen kişinin adını
+   * "Silinmiş kullanıcı" ile değiştirir (ör. "X size görev atadı"):
+   * - Kişiye bağlı bildirimler (actorId).
+   * - Bu alan eklenmeden önceki eski bildirimler: kalıplarla tam olarak bu adla
+   *   eşleşenler. Aynı adda başka bir kullanıcı varsa yalnızca kişiyle ekip
+   *   paylaşan ve o adlı başka kişiyle hiç ekip paylaşmayan alıcılarınkiler
+   *   değiştirilir (başkasının bildirimine dokunmamak için).
+   * Kişinin kendi bildirimleri hesapla birlikte silinir.
+   */
+  private async anonymizeNotifications(
+    tx: Prisma.TransactionClient,
+    user: { id: string; name: string },
+    memberTeamIds: string[],
+  ) {
+    const { id, name } = user;
+    const linked = await tx.notification.findMany({
+      where: { actorId: id },
+      select: { id: true, message: true },
+    });
+
+    let recipients: string[] | undefined; // undefined → tüm alıcılar
+    const namesakes = await tx.user.findMany({
+      where: { name, id: { not: id } },
+      select: { id: true },
+    });
+    if (namesakes.length > 0) {
+      const mates = await tx.teamMember.findMany({
+        where: { teamId: { in: memberTeamIds }, userId: { not: id } },
+        select: { userId: true },
+      });
+      const namesakeTeams = await tx.teamMember.findMany({
+        where: { userId: { in: namesakes.map((n) => n.id) } },
+        select: { teamId: true },
+      });
+      const nearNamesake = await tx.teamMember.findMany({
+        where: { teamId: { in: namesakeTeams.map((t) => t.teamId) } },
+        select: { userId: true },
+      });
+      const excluded = new Set(nearNamesake.map((m) => m.userId));
+      recipients = [...new Set(mates.map((m) => m.userId))].filter(
+        (u) => !excluded.has(u),
+      );
+    }
+    const candidates = await tx.notification.findMany({
+      where: {
+        actorId: null,
+        userId: recipients ? { in: recipients, not: id } : { not: id },
+        message: { startsWith: name },
+      },
+      select: { id: true, message: true },
+    });
+    const legacy = candidates.filter((n) => isNotificationBy(n.message, name));
+
+    for (const n of [...linked, ...legacy]) {
+      await tx.notification.update({
+        where: { id: n.id },
+        data: {
+          message: anonymizeNotificationText(n.message, name),
+          actorId: null,
+        },
+      });
+    }
+  }
+
   private async assertPassword(
     userId: string,
     password: string,
@@ -246,34 +314,4 @@ export class UsersService {
     }
     return user;
   }
-}
-
-const NAME = '\u0000';
-const ROLE = '\u0001';
-const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** ACTIVITY_TEXT kalıplarından üretilen, adı (1. grup) yakalayan ifadeler. */
-const ACTIVITY_PATTERNS = [
-  ACTIVITY_TEXT.invited(NAME),
-  ACTIVITY_TEXT.removed(NAME),
-  ACTIVITY_TEXT.accountDeleted(NAME),
-  ACTIVITY_TEXT.roleChanged(NAME, ROLE),
-].map(
-  (t) =>
-    new RegExp(
-      '^' + escapeRegExp(t).replace(NAME, '(.+)').replace(ROLE, '(\\S+)') + '$',
-    ),
-);
-
-/**
- * Kayıt metnindeki kişi adını "Silinmiş kullanıcı" yapar. Ad, kalıptaki
- * yerinden değiştirilir; böylece kişi adını sonradan değiştirmiş olsa da
- * (kayıtta eski adı geçer) ve ad metnin başka bir parçasına benzese de doğru
- * çalışır. Kalıba uymayan metinde adın geçtiği yerler değiştirilir.
- */
-export function anonymizeActivityText(action: string, name: string): string {
-  for (const re of ACTIVITY_PATTERNS) {
-    const m = re.exec(action);
-    if (m) return DELETED_USER_LABEL + action.slice(m[1].length);
-  }
-  return action.split(name).join(DELETED_USER_LABEL);
 }

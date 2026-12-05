@@ -34,6 +34,18 @@ export const ACTIVITY_TEXT = {
   accountDeleted: (name: string) => `${name} hesabını sildi ve ekipten ayrıldı`,
 };
 
+/** Kişi adı geçen bildirim metinleri (ad her zaman başta). */
+export const NOTIFICATION_TEXT = {
+  assigned: (name: string, title: string) =>
+    `${name} size "${title}" görevini atadı.`,
+  approvalRequested: (name: string, title: string) =>
+    `${name}, "${title}" görevi için arşiv onayı istiyor.`,
+  approvalApproved: (name: string, title: string) =>
+    `${name}, "${title}" görevinin arşivlenmesini onayladı.`,
+  approvalRejected: (name: string, title: string) =>
+    `${name}, "${title}" görevinin arşiv isteğini reddetti.`,
+};
+
 /** Görev öncelikleri. */
 export const TaskPriority = {
   HIGH: 'HIGH',

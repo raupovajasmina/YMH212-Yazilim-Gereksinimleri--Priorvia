@@ -371,6 +371,139 @@ describe('Kullanıcı hesabı /users/me (e2e)', () => {
     });
   });
 
+  describe('KVKK: silinen kişinin adı başkalarının bildirimlerinden çıkarılır', () => {
+    const uniq = () => `Bildirim ${randomUUID().slice(0, 8)}`;
+    const registerNamed = async (name: string) => {
+      const u = await ctx.register('gecici');
+      await ctx.call('patch', '/users/me', u, { name });
+      return { ...u, name };
+    };
+    const messages = async (u: TestUser) =>
+      bodyOf<{ message: string; type: string }[]>(
+        await ctx.call('get', '/notifications', u),
+      ).map((n) => n.message);
+
+    it('atama ve arşiv onayı bildirimleri; ad sonradan değişmiş olsa da', async () => {
+      const oldName = uniq();
+      const newName = uniq();
+      const pm = await ctx.register('bpm');
+      const mate = await registerNamed(uniq());
+      const leaver = await registerNamed(oldName);
+      const teamId = await team(pm, 'Bildirim Ekibi', mate, leaver);
+      // leaver ikinci PM (silinebilsin ve onay/ret verebilsin)
+      await ctx.call('patch', `/teams/${teamId}/members/${leaver.id}`, pm, {
+        role: 'PM',
+      });
+      const projectId = bodyOf<{ id: string }>(
+        await ctx.call('post', '/projects', pm, {
+          name: 'P',
+          teamId,
+          memberIds: [mate.id, leaver.id],
+        }),
+      ).id;
+      const task = async (owner: TestUser, title: string, extra = {}) =>
+        bodyOf<{ id: string }>(
+          await ctx.call('post', '/tasks', owner, {
+            projectId,
+            title,
+            ...extra,
+          }),
+        ).id;
+
+      // eski adla: atama
+      await task(leaver, 'Rapor', { assigneeId: mate.id });
+      await ctx.call('patch', '/users/me', leaver, { name: newName });
+      // yeni adla: başlığında kendi adı geçen atama, onay ve ret
+      await task(leaver, `${newName} ile toplantı`, { assigneeId: mate.id });
+      const a1 = await task(pm, 'Onaylanacak', { status: 'DONE' });
+      const a2 = await task(pm, 'Reddedilecek', { status: 'DONE' });
+      await ctx.call('post', `/tasks/${a1}/approval-request`, mate);
+      await ctx.call('post', `/tasks/${a2}/approval-request`, mate);
+      await ctx.call('post', `/tasks/${a1}/approve`, leaver);
+      await ctx.call('post', `/tasks/${a2}/reject`, leaver);
+      // başkasının bildirimi
+      await task(pm, 'Başkasından', { assigneeId: mate.id });
+
+      expect(
+        (
+          await ctx.call('delete', '/users/me', leaver, {
+            password: 'secret123',
+          })
+        ).status,
+      ).toBe(200);
+
+      const m = await messages(mate);
+      expect(m).toEqual(
+        expect.arrayContaining([
+          'Silinmiş kullanıcı size "Rapor" görevini atadı.',
+          `Silinmiş kullanıcı size "${newName} ile toplantı" görevini atadı.`,
+          'Silinmiş kullanıcı, "Onaylanacak" görevinin arşivlenmesini onayladı.',
+          'Silinmiş kullanıcı, "Reddedilecek" görevinin arşiv isteğini reddetti.',
+          'bpm size "Başkasından" görevini atadı.',
+        ]),
+      );
+      // ad yalnızca kullanıcının yazdığı başlıkta kalır
+      expect(
+        m.filter((x) => x.includes(oldName) || x.includes(newName)),
+      ).toEqual([
+        `Silinmiş kullanıcı size "${newName} ile toplantı" görevini atadı.`,
+      ]);
+      // PM'in bildirimleri (mate'in istekleri) etkilenmez
+      expect(await messages(pm)).toEqual(
+        expect.arrayContaining([
+          `${mate.name}, "Onaylanacak" görevi için arşiv onayı istiyor.`,
+        ]),
+      );
+      const prisma = ctx.app.get(PrismaService);
+      expect(
+        await prisma.notification.count({ where: { actorId: leaver.id } }),
+      ).toBe(0);
+    });
+
+    it('alan eklenmeden önceki eski bildirimler: ad tekse hepsi, aynı adda başkası varsa yalnızca güvenli alıcılar', async () => {
+      const prisma = ctx.app.get(PrismaService);
+      const legacy = (userId: string, message: string) =>
+        prisma.notification.create({
+          data: { userId, type: 'TASK_ASSIGNED', message }, // actorId yok
+        });
+
+      // 1) Ad tek: ekip paylaşmayan alıcıdaki eski bildirim de değişir
+      const solo = uniq();
+      const a = await registerNamed(solo);
+      const stranger = await ctx.register('yabanci');
+      await legacy(stranger.id, `${solo} size "Eski" görevini atadı.`);
+      // adın yalnızca başı eşleşen başka bir kişi: dokunulmaz
+      await legacy(stranger.id, `${solo}x size "Başka" görevini atadı.`);
+      await ctx.call('delete', '/users/me', a, { password: 'secret123' });
+      expect(await messages(stranger)).toEqual(
+        expect.arrayContaining([
+          'Silinmiş kullanıcı size "Eski" görevini atadı.',
+          `${solo}x size "Başka" görevini atadı.`,
+        ]),
+      );
+
+      // 2) Aynı adda iki kişi
+      const shared = uniq();
+      const leaver = await registerNamed(shared);
+      const twin = await registerNamed(shared);
+      const pm = await ctx.register('epm');
+      const onlyMine = await ctx.register('benimki');
+      const nearTwin = await ctx.register('ikizinki');
+      const otherPm = await ctx.register('opm');
+      await team(pm, 'Benim', leaver, onlyMine);
+      await team(otherPm, 'İkizin', twin, nearTwin);
+      const msg = `${shared} size "Belirsiz" görevini atadı.`;
+      await legacy(onlyMine.id, msg);
+      await legacy(nearTwin.id, msg);
+      await ctx.call('delete', '/users/me', leaver, { password: 'secret123' });
+
+      expect(await messages(onlyMine)).toContain(
+        'Silinmiş kullanıcı size "Belirsiz" görevini atadı.',
+      );
+      expect(await messages(nearTwin)).toContain(msg);
+    });
+  });
+
   it('girişsiz istekler 401', async () => {
     expect((await ctx.call('get', '/users/me')).status).toBe(401);
     expect(
