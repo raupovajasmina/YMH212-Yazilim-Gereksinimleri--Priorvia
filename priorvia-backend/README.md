@@ -170,6 +170,7 @@ olmayan kayıt `404 Not Found` alır.
 | GET    | `/api/projects/:id`                  | Proje ve görevleri                                                                               | Üye          |
 | PATCH  | `/api/projects/:id`                  | Projeyi güncelle (`name`, `description`, `color`, `deadline`, `budget`, `memberIds`)             | PM, MEMBER   |
 | GET    | `/api/projects/:id/members`          | Proje üyeleri ve ekip rolleri                                                                    | Üye          |
+| GET    | `/api/projects/:id/export`           | Projeyi görevleriyle (arşivdekiler dahil) indir: `?format=csv` (varsayılan) veya `json`          | Üye          |
 | DELETE | `/api/projects/:id`                  | Projeyi sil                                                                                      | PM           |
 | POST   | `/api/tasks`                         | Görev oluştur                                                                                    | PM, MEMBER   |
 | GET    | `/api/tasks/project/:projectId`      | Projenin arşivlenmemiş görevleri                                                                 | Üye          |
@@ -203,6 +204,10 @@ Ek kurallar:
   az kalınca (tamamlanmamış, atanmış görevler; `@nestjs/schedule` ile 10 dakikada bir kontrol) oluşur.
   Aynı hatırlatma ikinci kez oluşmaz (görev + atanan kişi + teslim tarihi anahtarı). Başkasının
   bildirimi için `404` döner.
+- Dışa aktarma: CSV, Excel'in Türkçe karakterleri doğru açması için UTF-8 BOM ile başlar; alan
+  ayırıcı `;` (Türkçe Excel'de virgül ondalık ayırıcıdır), satır sonu CRLF. `=`, `+`, `-`, `@` ile
+  başlayan hücrelerin başına `'` eklenir (CSV/formül enjeksiyonu). Dosya adı
+  `Content-Disposition` ile gelir (ör. `odev-plani-2026-12-05.csv`); CORS bu başlığı açar.
 - Arşiv ve onay: yalnızca `DONE` görev için onay istenebilir veya görev arşivlenebilir (`400`); aynı
   görev için ikinci istek, bekleyen istek yokken reddetme, arşivdeki görevi yeniden arşivleme ve
   arşivde olmayanı geri yükleme `409` döner. İstek ekibin PM'lerine, karar isteyen kişiye bildirilir.

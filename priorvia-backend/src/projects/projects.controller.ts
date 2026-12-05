@@ -6,18 +6,26 @@ import {
   Patch,
   Body,
   Param,
+  Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth-user';
+import { ProjectExportService } from './project-export.service';
+import { ExportQueryDto } from './dto/export-query.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('projects')
 export class ProjectsController {
-  constructor(private projectsService: ProjectsService) {}
+  constructor(
+    private projectsService: ProjectsService,
+    private exporter: ProjectExportService,
+  ) {}
 
   @Post()
   create(@Body() dto: CreateProjectDto, @CurrentUser() user: AuthUser) {
@@ -32,6 +40,25 @@ export class ProjectsController {
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.projectsService.findOne(id, user.id);
+  }
+
+  /** Projeyi görevleriyle indir: ?format=csv (varsayılan, Excel uyumlu) | json */
+  @Get(':id/export')
+  async export(
+    @Param('id') id: string,
+    @Query() query: ExportQueryDto,
+    @CurrentUser() user: AuthUser,
+    @Res() res: Response,
+  ) {
+    const file = await this.exporter.export(id, user.id, query.format);
+    res
+      .status(200)
+      .set({
+        'Content-Type': file.contentType,
+        'Content-Disposition': `attachment; filename="${file.filename}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+        'Cache-Control': 'no-store',
+      })
+      .send(file.body);
   }
 
   @Get(':id/members')

@@ -7,7 +7,11 @@ import { getFrontendUrl } from './config/cors.config';
  */
 export function configureApp<T extends INestApplication>(app: T): T {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors({ origin: getFrontendUrl() });
+  // Content-Disposition: dışa aktarılan dosyanın adını ön yüz okuyabilsin
+  app.enableCors({
+    origin: getFrontendUrl(),
+    exposedHeaders: ['Content-Disposition'],
+  });
   app.setGlobalPrefix('api');
   app.enableShutdownHooks();
   return app;

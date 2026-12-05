@@ -27,6 +27,12 @@ export const TaskPriority = {
 } as const;
 export type TaskPriority = (typeof TaskPriority)[keyof typeof TaskPriority];
 export const TASK_PRIORITIES: TaskPriority[] = Object.values(TaskPriority);
+/** Dışa aktarmada gösterilen öncelik adları (arayüzdeki etiketler). */
+export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  HIGH: 'Yüksek',
+  MEDIUM: 'Orta',
+  LOW: 'Düşük',
+};
 
 /** Ekip içi roller. Ekibi kuran kullanıcı PM olur. */
 export const TeamRole = {
