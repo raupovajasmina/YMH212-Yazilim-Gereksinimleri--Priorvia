@@ -441,6 +441,117 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
     });
   });
 
+  describe('arşiv, dışa aktarma, bildirim ve hesap uç noktaları', () => {
+    const doneTask = async (projectId: string, owner: TestUser) =>
+      bodyOf<{ id: string }>(
+        await call('post', '/tasks', owner, {
+          projectId,
+          title: 'Bitti',
+          status: 'DONE',
+        }),
+      ).id;
+
+    it('başka ekibin arşivine ve onay akışına erişim → 403', async () => {
+      const t = await doneTask(projectB, otherPm);
+      for (const action of [
+        'approval-request',
+        'approve',
+        'reject',
+        'restore',
+      ]) {
+        expect((await call('post', `/tasks/${t}/${action}`, pm)).status).toBe(
+          403,
+        );
+      }
+      expect(
+        (await call('get', `/tasks/archive/team/${teamB}`, pm)).status,
+      ).toBe(403);
+    });
+
+    it('rol kuralları: VIEWER onay isteyemez; onay/ret/geri yükleme/arşivden silme yalnızca PM', async () => {
+      const t = await doneTask(projectA, pm);
+      expect(
+        (await call('post', `/tasks/${t}/approval-request`, viewer)).status,
+      ).toBe(403);
+      expect(
+        (await call('post', `/tasks/${t}/approval-request`, member)).status,
+      ).toBe(200);
+      for (const u of [member, viewer]) {
+        expect((await call('post', `/tasks/${t}/approve`, u)).status).toBe(403);
+        expect((await call('post', `/tasks/${t}/reject`, u)).status).toBe(403);
+      }
+      expect((await call('post', `/tasks/${t}/approve`, pm)).status).toBe(200);
+      for (const u of [member, viewer]) {
+        expect((await call('post', `/tasks/${t}/restore`, u)).status).toBe(403);
+        expect((await call('delete', `/tasks/${t}`, u)).status).toBe(403);
+      }
+      // arşivi her üye okuyabilir
+      expect(
+        (await call('get', `/tasks/archive/team/${teamA}`, viewer)).status,
+      ).toBe(200);
+    });
+
+    it('dışa aktarma: her üye (VIEWER dahil), başka ekip 403, olmayan 404', async () => {
+      expect(
+        (await call('get', `/projects/${projectA}/export?format=json`, viewer))
+          .status,
+      ).toBe(200);
+      expect(
+        (await call('get', `/projects/${projectB}/export?format=json`, pm))
+          .status,
+      ).toBe(403);
+      expect((await call('get', '/projects/yok/export', pm)).status).toBe(404);
+    });
+
+    it('bildirimler kişiseldir: başkasının bildirimi → 404', async () => {
+      await call('post', '/tasks', pm, {
+        projectId: projectA,
+        title: 'Atama',
+        assigneeId: member.id,
+      });
+      const mine = bodyOf<{ id: string }[]>(
+        await call('get', '/notifications', member),
+      );
+      expect(mine.length).toBeGreaterThan(0);
+      const id = mine[0].id;
+      expect(
+        (await call('patch', `/notifications/${id}/read`, pm)).status,
+      ).toBe(404);
+      expect((await call('delete', `/notifications/${id}`, pm)).status).toBe(
+        404,
+      );
+      expect(
+        bodyOf<{ id: string }[]>(await call('get', '/notifications', pm)).some(
+          (n) => n.id === id,
+        ),
+      ).toBe(false);
+    });
+
+    it('hesap uç noktaları yalnızca kendi hesabını etkiler', async () => {
+      const me = bodyOf<{ id: string }>(await call('get', '/users/me', viewer));
+      expect(me.id).toBe(viewer.id);
+      // gövdeye başka kimlik koymak işe yaramaz (whitelist)
+      await call('patch', '/users/me', viewer, { name: 'İzleyici', id: pm.id });
+      expect(
+        bodyOf<{ name: string }>(await call('get', '/users/me', pm)).name,
+      ).toBe('pm');
+    });
+
+    it('token olmadan → 401', async () => {
+      for (const [m, path] of [
+        ['get', `/tasks/archive/team/${teamA}`],
+        ['post', `/tasks/${taskA}/approve`],
+        ['get', `/projects/${projectA}/export`],
+        ['get', '/notifications'],
+        ['get', '/users/me'],
+        ['patch', '/users/me/password'],
+        ['delete', '/users/me'],
+      ] as [Method, string][]) {
+        expect((await call(m, path)).status).toBe(401);
+      }
+    });
+  });
+
   describe('WebSocket oda ve oturum yaşam döngüsü', () => {
     it('rolü değişen kullanıcı ekibin proje odalarından çıkarılır', async () => {
       const observer = await joinedSocket(pm, projectA);
