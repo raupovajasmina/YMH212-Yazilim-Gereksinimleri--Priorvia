@@ -81,7 +81,7 @@ describe('Görev düzenleme (e2e)', () => {
     ).teamId;
     const res = await ctx.call('get', `/stats/team/${teamId}/activity`, pm);
     const latest = bodyOf<{ action: string; user: { id: string } }[]>(res)[0];
-    expect(latest.action).toBe('"Rapor" gorevi "Tamamlandi" durumuna tasindi');
+    expect(latest.action).toBe('"Rapor" görevi "Tamamlandı" durumuna taşındı');
     expect(latest.user.id).toBe(member.id);
   });
 
@@ -99,6 +99,24 @@ describe('Görev düzenleme (e2e)', () => {
       assigneeId: null,
       assignee: null,
     });
+  });
+
+  it('hata mesajları Türkçe karakterlidir', async () => {
+    const missing = await ctx.call('patch', '/tasks/yok', pm, {
+      status: 'DONE',
+    });
+    expect(missing.status).toBe(404);
+    expect(bodyOf<{ message: string }>(missing).message).toBe(
+      'Görev bulunamadı.',
+    );
+    const outsider = await ctx.register('outsider');
+    const forbidden = await ctx.call('patch', `/tasks/${taskId}`, outsider, {
+      status: 'DONE',
+    });
+    expect(forbidden.status).toBe(403);
+    expect(bodyOf<{ message: string }>(forbidden).message).toBe(
+      'Bu takımın üyesi değilsiniz.',
+    );
   });
 
   it.each([

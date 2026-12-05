@@ -48,7 +48,7 @@ export class E2eContext {
       email,
       password: 'secret123',
     });
-    if (res.status !== 201) throw new Error(`Kayit basarisiz: ${res.text}`);
+    if (res.status !== 201) throw new Error(`Kayıt başarısız: ${res.text}`);
     const { user, token } = bodyOf<{ user: { id: string }; token: string }>(
       res,
     );

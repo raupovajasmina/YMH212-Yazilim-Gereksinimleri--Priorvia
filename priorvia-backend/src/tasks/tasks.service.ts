@@ -46,7 +46,7 @@ export class TasksService {
     this.events.emitToProject(task.projectId, 'task:created', task);
 
     await this.logActivity(
-      `"${task.title}" gorevi olusturuldu`,
+      `"${task.title}" görevi oluşturuldu`,
       creatorId,
       teamId,
     );
@@ -89,7 +89,7 @@ export class TasksService {
 
     if (dto.status) {
       await this.logActivity(
-        `"${updated.title}" gorevi "${TASK_STATUS_LABELS[dto.status]}" durumuna tasindi`,
+        `"${updated.title}" görevi "${TASK_STATUS_LABELS[dto.status]}" durumuna taşındı`,
         userId,
         teamId,
       );
@@ -105,9 +105,9 @@ export class TasksService {
     const task = await this.prisma.task.delete({ where: { id } });
     this.events.emitToProject(task.projectId, 'task:deleted', { id });
 
-    await this.logActivity(`"${task.title}" gorevi silindi`, userId, teamId);
+    await this.logActivity(`"${task.title}" görevi silindi`, userId, teamId);
 
-    return { message: 'Gorev silindi.' };
+    return { message: 'Görev silindi.' };
   }
 
   /** Görev yalnızca projenin üyelerinden birine atanabilir (değilse 400). */
@@ -118,7 +118,7 @@ export class TasksService {
     if (!assigneeId) return;
     if (!(await this.membership.isProjectMember(assigneeId, projectId))) {
       throw new BadRequestException(
-        'Gorev yalnizca projenin uyelerinden birine atanabilir.',
+        'Görev yalnızca projenin üyelerinden birine atanabilir.',
       );
     }
   }

@@ -29,7 +29,7 @@ export class TeamsService {
 
     this.events.joinTeamRoom(ownerId, team.id);
 
-    await this.logActivity(`"${name}" takimi olusturuldu`, ownerId, team.id);
+    await this.logActivity(`"${name}" takımı oluşturuldu`, ownerId, team.id);
 
     return team;
   }
@@ -57,10 +57,10 @@ export class TeamsService {
       where: { email: inviteeEmail },
       select: publicUserSelect,
     });
-    if (!user) throw new NotFoundException('Kullanici bulunamadi.');
+    if (!user) throw new NotFoundException('Kullanıcı bulunamadı.');
 
     if (await this.membership.isMember(user.id, teamId)) {
-      throw new ConflictException('Kullanici zaten takimda.');
+      throw new ConflictException('Kullanıcı zaten takımda.');
     }
 
     const member = await this.prisma.teamMember.create({
@@ -73,7 +73,7 @@ export class TeamsService {
     this.events.emitToUser(user.id, 'membership:added', { teamId });
 
     await this.logActivity(
-      `${user.name} takima davet edildi`,
+      `${user.name} takıma davet edildi`,
       inviterId,
       teamId,
     );
@@ -107,12 +107,12 @@ export class TeamsService {
     this.events.emitToTeam(teamId, 'member:removed', { teamId, userId });
 
     await this.logActivity(
-      `${member.user.name} takimdan cikarildi`,
+      `${member.user.name} takımdan çıkarıldı`,
       removerId,
       teamId,
     );
 
-    return { message: 'Uye takimdan cikarildi.' };
+    return { message: 'Üye takımdan çıkarıldı.' };
   }
 
   /** Yalnızca PM rol değiştirebilir; ekibin son PM'inin rolü düşürülemez. */
@@ -143,7 +143,7 @@ export class TeamsService {
     this.events.emitToTeam(teamId, 'member:updated', { teamId, userId, role });
 
     await this.logActivity(
-      `${member.user.name} kullanicisinin rolu ${role} olarak degistirildi`,
+      `${member.user.name} kullanıcısının rolü ${role} olarak değiştirildi`,
       changerId,
       teamId,
     );
@@ -156,7 +156,7 @@ export class TeamsService {
       where: { userId_teamId: { userId, teamId } },
       include: { user: { select: publicUserSelect } },
     });
-    if (!member) throw new NotFoundException('Uye bulunamadi.');
+    if (!member) throw new NotFoundException('Üye bulunamadı.');
     return member;
   }
 
@@ -171,7 +171,7 @@ export class TeamsService {
     });
     if (otherPms === 0) {
       throw new ConflictException(
-        'Takimin son Proje Yoneticisi (PM) cikarilamaz veya rolu dusurulemez.',
+        'Takımın son Proje Yöneticisi (PM) çıkarılamaz veya rolü düşürülemez.',
       );
     }
   }

@@ -243,7 +243,7 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       const act = await call('get', `/stats/team/${teamA}/activity`, viewer);
       expect(act.status).toBe(200);
       expect(bodyOf<{ action: string }[]>(act).map((a) => a.action)).toEqual(
-        expect.arrayContaining(['"Görev A" gorevi olusturuldu']),
+        expect.arrayContaining(['"Görev A" görevi oluşturuldu']),
       );
     });
   });
@@ -512,7 +512,7 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
       await waitFor(socket, 'connect');
       const expired = waitFor<{ message: string }>(socket, 'auth:expired');
       const disconnected = waitFor<string>(socket, 'disconnect');
-      expect((await expired).message).toBe('Oturum suresi doldu.');
+      expect((await expired).message).toBe('Oturum süresi doldu.');
       expect(await disconnected).toBe('io server disconnect');
     });
   });

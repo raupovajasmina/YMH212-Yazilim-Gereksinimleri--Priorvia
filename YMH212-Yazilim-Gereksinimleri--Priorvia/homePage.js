@@ -7,7 +7,7 @@
 // Eski sürümün düz metin şifre tuttuğu yerel kullanıcı veritabanını temizle
 localStorage.removeItem('priorvia_users');
 
-// Zaten giris yapilmissa dashboard'a git (token gecersizse dashboard 401 alip geri dondurur)
+// Zaten giriş yapılmışsa dashboard'a git (token geçersizse dashboard 401 alıp geri döndürür)
 if (getToken()) {
   window.location.href = 'dashboard.html';
 }
@@ -93,7 +93,7 @@ if (pwInput) {
     if (/[^A-Za-z0-9]/.test(val)) score++;
     const widths = ['0%','25%','50%','75%','100%'];
     const colors = ['#E53E3E','#E53E3E','#F59E0B','#74C69D','#2D6A4F'];
-    const labels = ['Sifre gucu','Zayif','Orta','Iyi','Guclu'];
+    const labels = ['Şifre gücü','Zayıf','Orta','İyi','Güçlü'];
     pwFill.style.width = widths[score];
     pwFill.style.background = colors[score];
     pwLabel.textContent = labels[score];
@@ -147,20 +147,20 @@ document.getElementById('signin-form').addEventListener('submit', (e) => {
   const pw    = document.getElementById('signin-password').value;
 
   hasError = setError('signin-email', 'signin-email-err',
-    !email ? 'E-posta adresi gerekli.' : !validateEmail(email) ? 'Gecerli bir e-posta girin.' : '') || hasError;
+    !email ? 'E-posta adresi gerekli.' : !validateEmail(email) ? 'Geçerli bir e-posta girin.' : '') || hasError;
   hasError = setError('signin-password', 'signin-pw-err',
-    !pw ? 'Sifre gerekli.' : '') || hasError;
+    !pw ? 'Şifre gerekli.' : '') || hasError;
   if (hasError) return;
 
   const btn = e.target.querySelector('button[type="submit"]');
-  setBusy(btn, true, 'Giris yapiliyor...');
+  setBusy(btn, true, 'Giriş yapılıyor...');
 
   apiRequest('POST', '/auth/login', { email, password: pw }, { auth: false })
-    .then((result) => onAuthSuccess(result, 'signin-modal', 'Giris basarili! Hos geldiniz'))
+    .then((result) => onAuthSuccess(result, 'signin-modal', 'Giriş başarılı! Hoş geldiniz'))
     .catch((err) => {
       setBusy(btn, false);
       if (err.status === 401) {
-        setError('signin-password', 'signin-pw-err', 'E-posta veya sifre hatali.');
+        setError('signin-password', 'signin-pw-err', 'E-posta veya şifre hatalı.');
       } else if (err.status === 400) {
         setError('signin-email', 'signin-email-err', err.message);
       } else {
@@ -181,20 +181,20 @@ document.getElementById('signup-form').addEventListener('submit', (e) => {
   hasError = setError('signup-name', 'signup-name-err',
     !name ? 'Ad Soyad gerekli.' : name.length < 3 ? 'En az 3 karakter girin.' : '') || hasError;
   hasError = setError('signup-email', 'signup-email-err',
-    !email ? 'E-posta adresi gerekli.' : !validateEmail(email) ? 'Gecerli bir e-posta girin.' : '') || hasError;
+    !email ? 'E-posta adresi gerekli.' : !validateEmail(email) ? 'Geçerli bir e-posta girin.' : '') || hasError;
   hasError = setError('signup-password', 'signup-pw-err',
-    !pw ? 'Sifre gerekli.' : pw.length < 6 ? 'Sifre en az 6 karakter olmali.' : '') || hasError;
+    !pw ? 'Şifre gerekli.' : pw.length < 6 ? 'Şifre en az 6 karakter olmalı.' : '') || hasError;
 
   const termsErr = document.getElementById('terms-err');
-  if (!terms) { termsErr.textContent = 'Kullanim sartlarini kabul etmelisiniz.'; hasError = true; }
+  if (!terms) { termsErr.textContent = 'Kullanım şartlarını kabul etmelisiniz.'; hasError = true; }
   else { termsErr.textContent = ''; }
   if (hasError) return;
 
   const btn = e.target.querySelector('button[type="submit"]');
-  setBusy(btn, true, 'Olusturuluyor...');
+  setBusy(btn, true, 'Oluşturuluyor...');
 
   apiRequest('POST', '/auth/register', { name, email, password: pw }, { auth: false })
-    .then((result) => onAuthSuccess(result, 'signup-modal', 'Hesabiniz olusturuldu! Hos geldiniz'))
+    .then((result) => onAuthSuccess(result, 'signup-modal', 'Hesabınız oluşturuldu! Hoş geldiniz'))
     .catch((err) => {
       setBusy(btn, false);
       if (err.status === 409) {

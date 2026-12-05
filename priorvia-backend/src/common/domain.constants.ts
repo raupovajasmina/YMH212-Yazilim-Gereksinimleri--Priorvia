@@ -14,9 +14,9 @@ export type TaskStatus = (typeof TaskStatus)[keyof typeof TaskStatus];
 export const TASK_STATUSES: TaskStatus[] = Object.values(TaskStatus);
 /** Aktivite akışında gösterilen durum adları (arayüzdeki sütun başlıkları). */
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
-  TODO: 'Yapilacak',
+  TODO: 'Yapılacak',
   IN_PROGRESS: 'Devam Ediyor',
-  DONE: 'Tamamlandi',
+  DONE: 'Tamamlandı',
 };
 
 /** Görev öncelikleri. */

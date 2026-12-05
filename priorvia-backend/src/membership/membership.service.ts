@@ -44,10 +44,10 @@ export class MembershipService {
       where: { id: teamId },
       select: { id: true },
     });
-    if (!team) throw new NotFoundException('Takim bulunamadi.');
+    if (!team) throw new NotFoundException('Takım bulunamadı.');
 
     const role = await this.getRole(userId, teamId);
-    if (!role) throw new ForbiddenException('Bu takimin uyesi degilsiniz.');
+    if (!role) throw new ForbiddenException('Bu takımın üyesi değilsiniz.');
     return role;
   }
 
@@ -59,7 +59,7 @@ export class MembershipService {
   ): Promise<TeamRole> {
     const role = await this.assertMember(userId, teamId);
     if (!roles.includes(role)) {
-      throw new ForbiddenException('Bu islem icin yetkiniz yok.');
+      throw new ForbiddenException('Bu işlem için yetkiniz yok.');
     }
     return role;
   }
@@ -70,7 +70,7 @@ export class MembershipService {
       where: { id: projectId },
       select: { teamId: true },
     });
-    if (!project) throw new NotFoundException('Proje bulunamadi.');
+    if (!project) throw new NotFoundException('Proje bulunamadı.');
     return project.teamId;
   }
 
@@ -80,7 +80,7 @@ export class MembershipService {
       where: { id: taskId },
       select: { project: { select: { teamId: true } } },
     });
-    if (!task) throw new NotFoundException('Gorev bulunamadi.');
+    if (!task) throw new NotFoundException('Görev bulunamadı.');
     return task.project.teamId;
   }
 }

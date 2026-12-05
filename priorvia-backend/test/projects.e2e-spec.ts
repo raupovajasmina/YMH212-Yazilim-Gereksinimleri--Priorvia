@@ -87,7 +87,7 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
     });
     expect(bad.status).toBe(400);
     expect(bodyOf<{ message: string }>(bad).message).toBe(
-      'Gorev yalnizca projenin uyelerinden birine atanabilir.',
+      'Görev yalnızca projenin üyelerinden birine atanabilir.',
     );
 
     const ok = await ctx.call('post', '/tasks', member, {
@@ -152,7 +152,7 @@ describe('Projeler ve proje üyeleri (e2e)', () => {
   it('MEMBER projeyi günceller; projeden çıkanın görev ataması boşalır', async () => {
     const task = bodyOf<{ id: string }>(
       await ctx.call('post', '/tasks', member, {
-        title: 'Uyenin gorevi',
+        title: 'Üyenin görevi',
         projectId,
         assigneeId: member.id,
       }),

@@ -1747,8 +1747,8 @@ function fetchActivity() {
 }
 
 function activityColor(action) {
-  if (/silindi|cikarildi/.test(action)) return 'orange';
-  if (/olusturuldu|eklendi|davet/.test(action)) return 'green';
+  if (/silindi|çıkarıldı/.test(action)) return 'orange';
+  if (/oluşturuldu|eklendi|davet/.test(action)) return 'green';
   return 'blue';
 }
 

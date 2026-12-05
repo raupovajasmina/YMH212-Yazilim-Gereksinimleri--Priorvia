@@ -28,7 +28,7 @@ const projectRoom = (projectId: string) => `project:${projectId}`;
 const teamRoom = (teamId: string) => `team:${teamId}`;
 
 export const WS_UNAUTHORIZED_MESSAGE =
-  'Yetkisiz: gecersiz veya eksik token (handshake.auth.token).';
+  'Yetkisiz: geçersiz veya eksik token (handshake.auth.token).';
 
 /**
  * Gerçek zamanlı görev olayları.
@@ -71,7 +71,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     if (data.tokenExp) {
       const timer = setTimeout(
         () => {
-          client.emit('auth:expired', { message: 'Oturum suresi doldu.' });
+          client.emit('auth:expired', { message: 'Oturum süresi doldu.' });
           client.disconnect(true);
         },
         Math.max(0, data.tokenExp * 1000 - Date.now()),
@@ -93,7 +93,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     ) {
       client.emit('join:error', {
         projectId,
-        message: 'Bu projeye erisim yetkiniz yok.',
+        message: 'Bu projeye erişim yetkiniz yok.',
       });
       return;
     }
@@ -155,7 +155,7 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
       where: { id: payload.sub },
       select: publicUserSelect,
     });
-    if (!user) throw new Error('Kullanici bulunamadi.');
+    if (!user) throw new Error('Kullanıcı bulunamadı.');
     const data = socket.data as SocketData;
     data.user = user;
     data.tokenExp = payload.exp;

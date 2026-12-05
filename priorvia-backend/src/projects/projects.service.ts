@@ -64,7 +64,7 @@ export class ProjectsService {
     this.events.emitToTeam(dto.teamId, 'project:created', project);
 
     await this.logActivity(
-      `"${project.name}" projesi olusturuldu`,
+      `"${project.name}" projesi oluşturuldu`,
       userId,
       dto.teamId,
     );
@@ -102,7 +102,7 @@ export class ProjectsService {
     this.events.emitToTeam(teamId, 'project:updated', project);
 
     await this.logActivity(
-      `"${project.name}" projesi guncellendi`,
+      `"${project.name}" projesi güncellendi`,
       userId,
       teamId,
     );
@@ -185,7 +185,7 @@ export class ProjectsService {
     });
     if (count !== memberIds.length) {
       throw new BadRequestException(
-        'Proje uyeleri yalnizca takimin uyeleri arasindan secilebilir.',
+        'Proje üyeleri yalnızca takımın üyeleri arasından seçilebilir.',
       );
     }
   }

@@ -23,7 +23,7 @@ export class AuthService {
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });
-    if (existing) throw new ConflictException('Bu e-posta zaten kayitli.');
+    if (existing) throw new ConflictException('Bu e-posta zaten kayıtlı.');
 
     const hashed = await bcrypt.hash(dto.password, 10);
     const user = await this.prisma.user.create({
@@ -39,10 +39,10 @@ export class AuthService {
       where: { email: dto.email },
       select: { ...publicUserSelect, password: true },
     });
-    if (!user) throw new UnauthorizedException('Gecersiz kimlik bilgileri.');
+    if (!user) throw new UnauthorizedException('Geçersiz kimlik bilgileri.');
 
     const match = await bcrypt.compare(dto.password, user.password);
-    if (!match) throw new UnauthorizedException('Gecersiz kimlik bilgileri.');
+    if (!match) throw new UnauthorizedException('Geçersiz kimlik bilgileri.');
 
     return this.authResponse({
       id: user.id,

@@ -8,6 +8,6 @@ async function bootstrap() {
 
   const port = process.env.PORT || 4000;
   await app.listen(port);
-  console.log(`Priorvia Backend calisiyor --> http://localhost:${port}/api`);
+  console.log(`Priorvia Backend çalışıyor --> http://localhost:${port}/api`);
 }
 void bootstrap();

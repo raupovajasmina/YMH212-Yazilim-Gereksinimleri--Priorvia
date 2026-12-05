@@ -102,7 +102,7 @@ describe('Ekip odası olayları (e2e)', () => {
       ['pm', 'member', 'newcomer'].map(register),
     );
     teamId = (
-      (await call('post', '/teams', pm, { name: 'Canli' })).body as {
+      (await call('post', '/teams', pm, { name: 'Canlı' })).body as {
         id: string;
       }
     ).id;
@@ -121,11 +121,11 @@ describe('Ekip odası olayları (e2e)', () => {
       socket,
       'project:created',
     );
-    const projectId = await createProject('Canli Proje');
+    const projectId = await createProject('Canlı Proje');
     expect(await created).toMatchObject({
       id: projectId,
       teamId,
-      name: 'Canli Proje',
+      name: 'Canlı Proje',
     });
 
     const updated = waitFor<{ id: string; members: unknown[] }>(
@@ -186,7 +186,7 @@ describe('Ekip odası olayları (e2e)', () => {
       outsiderSocket,
       'project:created',
     );
-    await createProject('Artik Gorunur');
+    await createProject('Artık Görünür');
     expect((await created).teamId).toBe(teamId);
   });
 
@@ -212,7 +212,7 @@ describe('Ekip odası olayları (e2e)', () => {
 
     await Promise.all([
       expectNoEvent(leaverSocket, 'project:created'),
-      createProject('Cikandan Sonra'),
+      createProject('Çıkarıldıktan Sonra'),
     ]);
   });
 });
