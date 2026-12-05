@@ -65,13 +65,23 @@ npm test             # birim testleri
 npm run test:cov     # birim testleri + kapsam raporu
 npm run test:e2e     # uçtan uca testler
 npm run test:e2e:cov # uçtan uca testler + kapsam raporu (coverage/e2e)
+npm run test:ui      # arayüz testleri (jsdom + gerçek API, ayrı test sunucusu)
 npm run format       # prettier ile biçimlendirme
 npm run lint         # eslint (--fix ile çalışır, dosyaları düzeltir)
 npx eslint "{src,test}/**/*.ts"   # yalnızca kontrol, dosya değiştirmez
 ```
 
-E2E testleri geliştirme veritabanına dokunmaz: `test/test-env.ts`'teki ayarlarla ayrı bir
-`prisma/test-e2e.db` kullanır ve bu dosya her çalıştırmada migration'larla sıfırdan oluşturulur.
+Testler geliştirme ortamına dokunmaz (`test/test-safety.ts`):
+
+- **E2E** testleri `prisma/test-e2e.db` kullanır; bu dosya her çalıştırmada migration'larla
+  sıfırdan oluşturulur. Sunucu sabit bir porta açılmaz (supertest, `listen(0)`).
+- **Arayüz** testleri (`test/ui/*.test.mjs`) `npm run test:ui` ile çalışır: çalıştırıcı
+  `prisma/test-ui.db`'yi sıfırlar, derlenmiş backend'i **4100** portunda (`UI_TEST_PORT`) başlatır,
+  arayüz sayfalarını jsdom'da bu sunucuya karşı çalıştırır ve sonunda sunucuyu kapatır.
+  Tek dosya için: `npm run test:ui -- tasks`.
+- Veritabanı `dev.db`'yi (veya `.env`'deki veritabanını) gösteriyorsa ya da `prisma/test-*.db`
+  değilse, test portu doluysa (ör. geliştirme sunucusu açıksa) veya 4000 seçilmişse testler hiç
+  başlamaz ve nedenini yazar. Arayüz test dosyaları doğrudan `node` ile çalıştırılamaz.
 
 ## Proje yapısı
 
