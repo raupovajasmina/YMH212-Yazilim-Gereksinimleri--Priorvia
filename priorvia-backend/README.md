@@ -181,7 +181,10 @@ Ek kurallar:
 ## WebSocket
 
 Bağlanırken JWT, handshake içinde gönderilmelidir; eksik veya geçersiz token'la bağlantı
-reddedilir ve istemci `connect_error` alır:
+reddedilir ve istemci `connect_error` alır. Bağlantı, kullanıcının üye olduğu her ekibin
+`team:<id>` odasına otomatik katılır: proje ve ekip üyeliği olayları bu odaya, görev olayları
+ise `join:project` ile katılınan `project:<id>` odasına yayınlanır. Ekibe davet edilen kullanıcının
+açık bağlantıları ekip odasına alınır, ekipten çıkarılanınki odadan çıkarılır.
 
 ```js
 const socket = io('http://localhost:4000', { auth: { token } });
@@ -189,6 +192,9 @@ socket.emit('join:project', projectId);
 socket.on('joined', ({ projectId }) => {}); // odaya katıldı
 socket.on('join:error', ({ projectId, message }) => {}); // projenin ekibine üye değil
 socket.on('task:created', (task) => {}); // ayrıca task:updated, task:deleted
+socket.on('project:created', (project) => {}); // ayrıca project:updated, project:deleted ({ id, teamId })
+socket.on('member:added', ({ teamId, member }) => {}); // ayrıca member:removed ({ teamId, userId }), member:updated ({ teamId, userId, role })
+socket.on('membership:added', ({ teamId }) => {}); // bir ekibe davet edildiniz
 socket.on('membership:changed', ({ teamId, role }) => {}); // rol değişti: ekibin odalarından çıkarıldınız, yeniden katılın
 socket.on('membership:removed', ({ teamId }) => {}); // ekipten çıkarıldınız
 socket.on('auth:expired', () => {}); // token süresi doldu; sunucu bağlantıyı kapatır

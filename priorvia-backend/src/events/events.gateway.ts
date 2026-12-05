@@ -25,6 +25,7 @@ interface SocketData {
 
 const userRoom = (userId: string) => `user:${userId}`;
 const projectRoom = (projectId: string) => `project:${projectId}`;
+const teamRoom = (teamId: string) => `team:${teamId}`;
 
 export const WS_UNAUTHORIZED_MESSAGE =
   'Yetkisiz: gecersiz veya eksik token (handshake.auth.token).';
@@ -39,6 +40,11 @@ export const WS_UNAUTHORIZED_MESSAGE =
  * - Kullanıcı ekipten çıkarılınca ('membership:removed') veya rolü değişince
  *   ('membership:changed') o ekibin proje odalarından çıkarılır; istemci
  *   gerekiyorsa yeniden 'join:project' gönderir.
+ * - Bağlantı, kullanıcının üye olduğu her ekibin 'team:<id>' odasına otomatik
+ *   alınır. Proje (project:created/updated/deleted) ve ekip üyeliği
+ *   (member:added/removed/updated) olayları bu odaya yayınlanır. Ekibe
+ *   eklenen kullanıcı odaya alınır ve 'membership:added' alır; çıkarılan
+ *   kullanıcı odadan çıkarılır.
  */
 @WebSocketGateway({ cors: { origin: getFrontendUrl() } })
 export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
@@ -59,8 +65,8 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     });
   }
 
-  /** Doğrulanmış her bağlantı kullanıcının kişisel odasına alınır. */
-  async handleConnection(client: Socket) {
+  /** Token süresi dolunca bağlantıyı kapatır. */
+  handleConnection(client: Socket) {
     const data = client.data as SocketData;
     if (data.tokenExp) {
       const timer = setTimeout(
@@ -73,7 +79,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
       timer.unref();
       client.once('disconnect', () => clearTimeout(timer));
     }
-    await client.join(userRoom(data.user.id));
   }
 
   @SubscribeMessage('join:project')
@@ -101,6 +106,20 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     this.server.to(projectRoom(projectId)).emit(event, data);
   }
 
+  emitToTeam(teamId: string, event: string, data: unknown) {
+    this.server.to(teamRoom(teamId)).emit(event, data);
+  }
+
+  /** Kullanıcının tüm bağlantılarını ekip odasına alır (ekip kurulunca / davet edilince). */
+  joinTeamRoom(userId: string, teamId: string) {
+    this.server.in(userRoom(userId)).socketsJoin(teamRoom(teamId));
+  }
+
+  /** Kullanıcının bağlantılarına kişisel olay gönderir (ör. 'membership:added'). */
+  emitToUser(userId: string, event: string, data: unknown) {
+    this.server.to(userRoom(userId)).emit(event, data);
+  }
+
   /**
    * Kullanıcının tüm bağlantılarını ekibin proje odalarından çıkarır ve
    * kullanıcıya ilgili olayı ('membership:removed' / 'membership:changed') gönderir.
@@ -116,6 +135,8 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
       select: { id: true },
     });
     const rooms = projects.map((p) => projectRoom(p.id));
+    // Ekipten çıkan kullanıcı ekip olaylarını da artık almaz.
+    if (event === 'membership:removed') rooms.push(teamRoom(teamId));
     if (rooms.length > 0) {
       this.server.in(userRoom(userId)).socketsLeave(rooms);
     }
@@ -138,6 +159,17 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection {
     const data = socket.data as SocketData;
     data.user = user;
     data.tokenExp = payload.exp;
+
+    // Odalara bağlantı tamamlanmadan katılınır; böylece istemci 'connect'
+    // aldığında kişisel ve ekip olaylarını kaçırmaz.
+    const teams = await this.prisma.teamMember.findMany({
+      where: { userId: user.id },
+      select: { teamId: true },
+    });
+    await socket.join([
+      userRoom(user.id),
+      ...teams.map((t) => teamRoom(t.teamId)),
+    ]);
   }
 
   private async canAccessProject(

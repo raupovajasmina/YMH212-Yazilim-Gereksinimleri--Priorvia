@@ -27,6 +27,8 @@ export class TeamsService {
       include: { members: { include: { user: { select: publicUserSelect } } } },
     });
 
+    this.events.joinTeamRoom(ownerId, team.id);
+
     await this.logActivity(`"${name}" takimi olusturuldu`, ownerId, team.id);
 
     return team;
@@ -66,6 +68,10 @@ export class TeamsService {
       include: { user: { select: publicUserSelect } },
     });
 
+    this.events.emitToTeam(teamId, 'member:added', { teamId, member });
+    this.events.joinTeamRoom(user.id, teamId);
+    this.events.emitToUser(user.id, 'membership:added', { teamId });
+
     await this.logActivity(
       `${user.name} takima davet edildi`,
       inviterId,
@@ -98,6 +104,7 @@ export class TeamsService {
     });
 
     await this.events.leaveTeamRooms(userId, teamId, 'membership:removed', {});
+    this.events.emitToTeam(teamId, 'member:removed', { teamId, userId });
 
     await this.logActivity(
       `${member.user.name} takimdan cikarildi`,
@@ -133,6 +140,7 @@ export class TeamsService {
     await this.events.leaveTeamRooms(userId, teamId, 'membership:changed', {
       role,
     });
+    this.events.emitToTeam(teamId, 'member:updated', { teamId, userId, role });
 
     await this.logActivity(
       `${member.user.name} kullanicisinin rolu ${role} olarak degistirildi`,

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MembershipService } from '../membership/membership.service';
+import { EventsGateway } from '../events/events.gateway';
 import { EDITOR_ROLES, TeamRole } from '../common/domain.constants';
 import { publicUserSelect } from '../common/public-user.select';
 import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
@@ -32,13 +33,15 @@ const PROJECT_MEMBERS_INCLUDE = {
 /**
  * Proje kuralları: listeleme/detay ekip üyelerine; oluşturma ve düzenleme
  * PM ve MEMBER'a; silme yalnızca PM'e açıktır. Proje üyeleri ekibin
- * üyeleri arasından seçilir.
+ * üyeleri arasından seçilir. Değişiklikler ekibin odasına yayınlanır
+ * (project:created / project:updated / project:deleted).
  */
 @Injectable()
 export class ProjectsService {
   constructor(
     private prisma: PrismaService,
     private membership: MembershipService,
+    private events: EventsGateway,
   ) {}
 
   /** Projeyi oluşturan kişi otomatik olarak proje üyesi olur. */
@@ -57,6 +60,8 @@ export class ProjectsService {
       },
       include: PROJECT_MEMBERS_INCLUDE,
     });
+
+    this.events.emitToTeam(dto.teamId, 'project:created', project);
 
     await this.logActivity(
       `"${project.name}" projesi olusturuldu`,
@@ -93,6 +98,8 @@ export class ProjectsService {
         include: PROJECT_MEMBERS_INCLUDE,
       });
     });
+
+    this.events.emitToTeam(teamId, 'project:updated', project);
 
     await this.logActivity(
       `"${project.name}" projesi guncellendi`,
@@ -162,6 +169,7 @@ export class ProjectsService {
     await this.membership.assertRole(userId, teamId, [TeamRole.PM]);
 
     const project = await this.prisma.project.delete({ where: { id } });
+    this.events.emitToTeam(teamId, 'project:deleted', { id, teamId });
     await this.logActivity(`"${project.name}" projesi silindi`, userId, teamId);
     return { message: 'Proje silindi.' };
   }
