@@ -6,8 +6,9 @@ import {
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { getFrontendUrl } from '../config/cors.config';
 
-@WebSocketGateway({ cors: { origin: '*' } })
+@WebSocketGateway({ cors: { origin: getFrontendUrl() } })
 export class EventsGateway {
   @WebSocketServer()
   server: Server;
