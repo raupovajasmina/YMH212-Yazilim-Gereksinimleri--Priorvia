@@ -130,6 +130,8 @@ erDiagram
   User |o--o{ Task : "atanan (assignee)"
   User ||--o{ Task : "oluşturan (creator)"
   Team ||--o{ ActivityLog : "aktivite akışı"
+  User ||--o{ Notification : "bildirimler"
+  Task |o--o{ Notification : "ilgili görev"
 ```
 
 | Model           | Açıklama                                                                                                |
@@ -141,6 +143,7 @@ erDiagram
 | `ProjectMember` | Projede çalışan kişiler (ekibin alt kümesi). Görev atama bunlarla sınırlıdır; erişimi belirlemez.       |
 | `Task`          | Görev: durum (`TODO`/`IN_PROGRESS`/`DONE`), öncelik (`HIGH`/`MEDIUM`/`LOW`), bitiş tarihi, atanan kişi. |
 | `ActivityLog`   | Ekip aktivite akışı kayıtları.                                                                          |
+| `Notification`  | Kullanıcıya özel bildirim (görev atandı, teslim tarihi yaklaşıyor); okundu bilgisi ve tekrar anahtarı.  |
 
 ## API uç noktaları
 
@@ -174,6 +177,10 @@ olmayan kayıt `404 Not Found` alır.
 | GET    | `/api/stats/project/:projectId`      | Proje istatistikleri                                                                             | Üye          |
 | GET    | `/api/stats/team/:teamId`            | Ekip istatistikleri (toplam, durumlara göre sayılar, tamamlanma oranı, proje ve üye sayısı)      | Üye          |
 | GET    | `/api/stats/team/:teamId/activity`   | Ekip aktivite akışı (`?limit=1–100`, varsayılan 20)                                              | Üye          |
+| GET    | `/api/notifications`                 | Kendi bildirimlerim, yeniden eskiye en çok 100 (`?unread=true`: yalnızca okunmamış)              | Giriş yapmış |
+| PATCH  | `/api/notifications/:id/read`        | Bildirimi okundu işaretle                                                                        | Sahibi       |
+| PATCH  | `/api/notifications/read-all`        | Tüm bildirimleri okundu yap (`{ count }`)                                                        | Giriş yapmış |
+| DELETE | `/api/notifications/:id`             | Bildirimi sil                                                                                    | Sahibi       |
 
 Ek kurallar:
 
@@ -186,6 +193,10 @@ Ek kurallar:
   silinir, `color` `blue`'ya, `budget` `0`'a döner. `name` silinemez.
 - `PATCH /tasks/:id`: gönderilmeyen alan değişmez; `null` gönderilen `description`, `dueDate` ve
   `assigneeId` silinir. `title`, `status` ve `priority` silinemez (`400`).
+- Bildirimler: görev birine atanınca (kendine atama hariç) ve teslim zamanına (`dueDate`) 24 saatten
+  az kalınca (tamamlanmamış, atanmış görevler; `@nestjs/schedule` ile 10 dakikada bir kontrol) oluşur.
+  Aynı hatırlatma ikinci kez oluşmaz (görev + atanan kişi + teslim tarihi anahtarı). Başkasının
+  bildirimi için `404` döner.
 - `VIEWER` okuyabilir ama görev ve proje oluşturamaz, görev güncelleyemez veya silemez.
 
 ## WebSocket
@@ -205,6 +216,7 @@ socket.on('task:created', (task) => {}); // ayrıca task:updated, task:deleted
 socket.on('project:created', (project) => {}); // ayrıca project:updated, project:deleted ({ id, teamId })
 socket.on('member:added', ({ teamId, member }) => {}); // ayrıca member:removed ({ teamId, userId }), member:updated ({ teamId, userId, role })
 socket.on('membership:added', ({ teamId }) => {}); // bir ekibe davet edildiniz
+socket.on('notification:new', (notification) => {}); // yalnızca size: kişisel "user:<id>" odası
 socket.on('membership:changed', ({ teamId, role }) => {}); // rol değişti: ekibin odalarından çıkarıldınız, yeniden katılın
 socket.on('membership:removed', ({ teamId }) => {}); // ekipten çıkarıldınız
 socket.on('auth:expired', () => {}); // token süresi doldu; sunucu bağlantıyı kapatır

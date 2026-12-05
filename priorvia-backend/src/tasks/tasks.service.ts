@@ -2,6 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { MembershipService } from '../membership/membership.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { AuthUser } from '../auth/auth-user';
 import { publicUserSelect } from '../common/public-user.select';
 import { EDITOR_ROLES, TASK_STATUS_LABELS } from '../common/domain.constants';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
@@ -27,9 +29,11 @@ export class TasksService {
     private prisma: PrismaService,
     private events: EventsGateway,
     private membership: MembershipService,
+    private notifications: NotificationsService,
   ) {}
 
-  async create(dto: CreateTaskDto, creatorId: string) {
+  async create(dto: CreateTaskDto, actor: AuthUser) {
+    const creatorId = actor.id;
     const teamId = await this.membership.getTeamIdOfProject(dto.projectId);
     await this.membership.assertRole(creatorId, teamId, EDITOR_ROLES);
     await this.assertAssigneeInProject(dto.assigneeId, dto.projectId);
@@ -44,6 +48,9 @@ export class TasksService {
     });
 
     this.events.emitToProject(task.projectId, 'task:created', task);
+    if (task.assigneeId) {
+      await this.notifications.notifyAssigned(task, task.assigneeId, actor);
+    }
 
     await this.logActivity(
       `"${task.title}" görevi oluşturuldu`,
@@ -65,15 +72,16 @@ export class TasksService {
     });
   }
 
-  async update(id: string, dto: UpdateTaskDto, userId: string) {
+  async update(id: string, dto: UpdateTaskDto, actor: AuthUser) {
+    const userId = actor.id;
     const teamId = await this.membership.getTeamIdOfTask(id);
     await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
+    const before = await this.prisma.task.findUniqueOrThrow({
+      where: { id },
+      select: { projectId: true, assigneeId: true },
+    });
     if (dto.assigneeId) {
-      const { projectId } = await this.prisma.task.findUniqueOrThrow({
-        where: { id },
-        select: { projectId: true },
-      });
-      await this.assertAssigneeInProject(dto.assigneeId, projectId);
+      await this.assertAssigneeInProject(dto.assigneeId, before.projectId);
     }
 
     const updated = await this.prisma.task.update({
@@ -86,6 +94,13 @@ export class TasksService {
     });
 
     this.events.emitToProject(updated.projectId, 'task:updated', updated);
+    if (updated.assigneeId && updated.assigneeId !== before.assigneeId) {
+      await this.notifications.notifyAssigned(
+        updated,
+        updated.assigneeId,
+        actor,
+      );
+    }
 
     if (dto.status) {
       await this.logActivity(

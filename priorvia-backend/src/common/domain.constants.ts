@@ -42,3 +42,11 @@ export const EDITOR_ROLES: readonly TeamRole[] = [TeamRole.PM, TeamRole.MEMBER];
 
 /** Arayüzün desteklediği proje renkleri. */
 export const PROJECT_COLORS = ['blue', 'green', 'orange', 'purple', 'red'];
+
+/** Bildirim türleri. */
+export const NotificationType = {
+  TASK_ASSIGNED: 'TASK_ASSIGNED', // görev size atandı
+  TASK_DUE_SOON: 'TASK_DUE_SOON', // teslim tarihine 24 saatten az kaldı
+} as const;
+export type NotificationType =
+  (typeof NotificationType)[keyof typeof NotificationType];

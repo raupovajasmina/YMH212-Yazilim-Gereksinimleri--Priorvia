@@ -21,7 +21,7 @@ export class TasksController {
 
   @Post()
   create(@Body() dto: CreateTaskDto, @CurrentUser() user: AuthUser) {
-    return this.tasksService.create(dto, user.id);
+    return this.tasksService.create(dto, user);
   }
 
   @Get('project/:projectId')
@@ -38,7 +38,7 @@ export class TasksController {
     @Body() dto: UpdateTaskDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.tasksService.update(id, dto, user.id);
+    return this.tasksService.update(id, dto, user);
   }
 
   @Delete(':id')

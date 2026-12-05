@@ -21,6 +21,7 @@ model User {
   assignedTasks      Task[]          @relation("AssignedTo")
   createdTasks       Task[]          @relation("CreatedBy")
   activityLogs       ActivityLog[]
+  notifications      Notification[]
 }
 
 model Team {
@@ -89,6 +90,8 @@ model Task {
   project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   assignee User?   @relation("AssignedTo", fields: [assigneeId], references: [id])
   creator  User    @relation("CreatedBy", fields: [creatorId], references: [id])
+
+  notifications Notification[]
 }
 
 model ActivityLog {
@@ -99,4 +102,22 @@ model ActivityLog {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Kullanıcıya özel bildirim (görev atama, teslim tarihi yaklaşıyor, arşiv onayı...).
+/// dedupeKey doluysa aynı bildirim ikinci kez oluşturulamaz (ör. "due:<görev>:<tarih>").
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  message   String
+  taskId    String?
+  read      Boolean  @default(false)
+  dedupeKey String?  @unique
+  createdAt DateTime @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
 }
