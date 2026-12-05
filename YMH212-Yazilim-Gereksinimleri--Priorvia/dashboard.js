@@ -44,7 +44,7 @@ document.addEventListener('DOMContentLoaded', function() {
 var tasks       = JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]');
 var activities  = JSON.parse(localStorage.getItem('priorvia_activity') || '[]');
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
-var projects    = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
+var projects    = [];   /* aktif ekibin projeleri — backend'den (GET /projects/team/:teamId) */
 var archived    = JSON.parse(localStorage.getItem('priorvia_archive')  || '[]');
 var notifications = JSON.parse(localStorage.getItem('priorvia_notifs')  || '[]');
 var dragId      = null;
@@ -103,6 +103,46 @@ function setCurrentTeam(team) {
   applyRoleVisibility();
   renderTeamSelector();
   updateUserInfo();
+  renderTeam();
+  loadProjects();
+}
+
+/* ── PROJELER (backend) ───────────────────────── */
+function mapProject(p) {
+  return {
+    id:        p.id,
+    name:      p.name,
+    desc:      p.description || '',
+    budget:    p.budget || 0,
+    deadline:  p.deadline ? p.deadline.slice(0, 10) : '',
+    color:     p.color || 'blue',
+    members:   (p.members || []).map(function(m){ return m.user.id; }),
+    createdAt: p.createdAt,
+    taskSummary: p.tasks || []   /* [{ id, status }] — tamamlanma oranı için */
+  };
+}
+
+/** Aktif ekibin projelerini yükler ve projeye bağlı görünümleri yeniler. */
+function loadProjects() {
+  if (!currentTeam) {
+    projects = [];
+    refreshProjectViews();
+    return Promise.resolve();
+  }
+  var teamId = currentTeam.id;
+  return apiRequest('GET', '/projects/team/' + teamId)
+    .then(function(list) {
+      if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
+      projects = list.map(mapProject);
+      refreshProjectViews();
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
+
+function refreshProjectViews() {
+  renderProjects();
+  populateProjectDropdown('');
+  populateDashProjectFilter();
   renderTeam();
 }
 
@@ -651,9 +691,7 @@ function initProjectDrawer() {
 }
 
 function openProjectDrawer(editProjId) {
-  
   var isEdit = typeof editProjId === 'string';
-  // ... geri kalan kod aynı kalır
   var proj = isEdit ? projects.find(function(p){ return p.id === editProjId; }) : null;
 
   document.getElementById('projectDrawerTitle').textContent = isEdit ? 'Projeyi Düzenle' : 'Yeni Proje';
@@ -695,6 +733,7 @@ function closeProjectDrawer() {
 function saveProject() {
   var name = document.getElementById('pName').value.trim();
   if (!name) { alert('Proje adı zorunludur.'); return; }
+  if (!currentTeam) { alert('Önce bir ekip seçin veya oluşturun.'); return; }
 
   var memberIds = [];
   document.querySelectorAll('#memberCheckList input[type=checkbox]:checked').forEach(function(cb) {
@@ -702,48 +741,54 @@ function saveProject() {
   });
 
   var editProjId = document.getElementById('editProjectId').value;
-  var projData = {
-    name:     name,
-    desc:     document.getElementById('pDesc').value.trim(),
-    budget:   parseInt(document.getElementById('pBudget').value) || 0,
-    deadline: document.getElementById('pDeadline').value,
-    color:    document.getElementById('pColor').value,
-    members:  memberIds
+  var deadline = document.getElementById('pDeadline').value;
+  var payload = {
+    name:        name,
+    description: document.getElementById('pDesc').value.trim(),
+    budget:      parseInt(document.getElementById('pBudget').value, 10) || 0,
+    color:       document.getElementById('pColor').value,
+    memberIds:   memberIds
   };
+  if (deadline) payload.deadline = deadline;
 
-  if (editProjId) {
-    projects = projects.map(function(p){ return p.id === editProjId ? Object.assign({}, p, projData) : p; });
-    addActivity('Proje güncellendi: "' + name + '"', 'blue');
-    showSaveBar('Proje güncellendi.');
-  } else {
-    projData.id = Date.now().toString();
-    projData.createdAt = new Date().toISOString();
-    projects.push(projData);
-    addActivity('Yeni proje: "' + name + '"', 'green');
-    addNotif('Yeni proje oluşturuldu: ' + name, 'new');
-    showSaveBar('Proje oluşturuldu.');
-  }
+  var request = editProjId
+    ? apiRequest('PATCH', '/projects/' + editProjId, payload)
+    : apiRequest('POST', '/projects', Object.assign({ teamId: currentTeam.id }, payload));
 
-  localStorage.setItem('priorvia_projects', JSON.stringify(projects));
-  renderProjects();
-  populateProjectDropdown('');
-  closeProjectDrawer();
-  render();
+  var btn = document.getElementById('projectDrawerSave');
+  btn.disabled = true;
+  request
+    .then(function() {
+      if (editProjId) {
+        addActivity('Proje güncellendi: "' + name + '"', 'blue');
+        showSaveBar('Proje güncellendi.');
+      } else {
+        addActivity('Yeni proje: "' + name + '"', 'green');
+        addNotif('Yeni proje oluşturuldu: ' + name, 'new');
+        showSaveBar('Proje oluşturuldu.');
+      }
+      closeProjectDrawer();
+      return loadProjects();
+    })
+    .catch(function(err) { alert(err.message); })
+    .then(function() { btn.disabled = false; render(); });
 }
 
+/* Projeyi yalnızca PM silebilir; görevleri de silinir. */
 function deleteProject(id) {
   var proj = projects.find(function(p){ return p.id === id; });
   if (!proj) return;
-  if (!confirm('"' + proj.name + '" projesi silinecek. Emin misiniz?')) return;
-  projects = projects.filter(function(p){ return p.id !== id; });
-  localStorage.setItem('priorvia_projects', JSON.stringify(projects));
-  addActivity('"' + proj.name + '" projesi silindi', 'orange');
-  renderProjects();
-  showSaveBar('Proje silindi.');
+  if (!confirm('"' + proj.name + '" projesi ve tüm görevleri silinecek. Emin misiniz?')) return;
+  apiRequest('DELETE', '/projects/' + id)
+    .then(function() {
+      addActivity('"' + proj.name + '" projesi silindi', 'orange');
+      showSaveBar('Proje silindi.');
+      return loadProjects();
+    })
+    .catch(function(err) { alert(err.message); });
 }
 
 function renderProjects() {
-  projects    = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
   var list = document.getElementById('projectsList');
   if (!list) return;
 
@@ -763,8 +808,8 @@ function renderProjects() {
   var html = '';
 
   sorted.forEach(function(p) {
-    var projTasks = tasks.filter(function(t){ return t.projectId === p.id; });
-    var doneTasks = projTasks.filter(function(t){ return t.status === 'done'; });
+    var projTasks = p.taskSummary;
+    var doneTasks = projTasks.filter(function(t){ return t.status === 'DONE'; });
     var completion = projTasks.length > 0 ? Math.round((doneTasks.length / projTasks.length) * 100) : 0;
     var color = colorMap[p.color] || colorMap.blue;
 
@@ -794,8 +839,8 @@ function renderProjects() {
         '<span class="db-proj-pct" style="color:' + color + '">%' + completion + '</span>' +
       '</div>' +
       '<div class="db-proj-actions">' +
-        '<button class="db-card-btn" title="Düzenle" onclick="openProjectDrawer(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
-        '<button class="db-card-btn danger" title="Sil" onclick="deleteProject(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
+        '<button class="db-card-btn requires-editor" title="Düzenle" onclick="openProjectDrawer(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
+        '<button class="db-card-btn danger requires-pm" title="Sil" onclick="deleteProject(\'' + p.id + '\')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>' +
       '</div>' +
     '</div>';
   });
@@ -2191,7 +2236,7 @@ function sttExportJSON() {
   var data = {
     exportDate: new Date().toISOString(),
     tasks:      JSON.parse(localStorage.getItem('priorvia_tasks')    || '[]'),
-    projects:   JSON.parse(localStorage.getItem('priorvia_projects') || '[]'),
+    projects:   projects,
     team:       teamMembers,
     archive:    JSON.parse(localStorage.getItem('priorvia_archive')  || '[]'),
   };
@@ -2209,7 +2254,7 @@ function sttExportJSON() {
 function sttExportCSV() {
   var tasks = JSON.parse(localStorage.getItem('priorvia_tasks') || '[]');
   var rows  = [['ID','Başlık','Açıklama','Öncelik','Durum','Atanan','Tarih','Proje']];
-  var projs = JSON.parse(localStorage.getItem('priorvia_projects') || '[]');
+  var projs = projects;
   tasks.forEach(function(t) {
     var proj = projs.find(function(p){ return p.id === t.projectId; });
     rows.push([
