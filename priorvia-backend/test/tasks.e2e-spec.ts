@@ -115,8 +115,42 @@ describe('Görev düzenleme (e2e)', () => {
     });
     expect(forbidden.status).toBe(403);
     expect(bodyOf<{ message: string }>(forbidden).message).toBe(
-      'Bu takımın üyesi değilsiniz.',
+      'Bu ekibin üyesi değilsiniz.',
     );
+
+    const teamId = bodyOf<{ teamId: string }>(
+      await ctx.call('get', `/projects/${projectId}`, pm),
+    ).teamId;
+    const again = await ctx.call('post', `/teams/${teamId}/invite`, pm, {
+      email: member.email,
+    });
+    expect(again.status).toBe(409);
+    expect(bodyOf<{ message: string }>(again).message).toBe(
+      'Kullanıcı zaten ekipte.',
+    );
+    const lastPm = await ctx.call(
+      'patch',
+      `/teams/${teamId}/members/${pm.id}`,
+      pm,
+      { role: 'MEMBER' },
+    );
+    expect(lastPm.status).toBe(409);
+    expect(bodyOf<{ message: string }>(lastPm).message).toMatch(
+      /^Ekibin son Proje Yöneticisi/,
+    );
+    const activity = await ctx.call(
+      'get',
+      `/stats/team/${teamId}/activity?limit=100`,
+      pm,
+    );
+    const actions = bodyOf<{ action: string }[]>(activity).map((a) => a.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        '"Ekip" ekibi oluşturuldu',
+        'member ekibe davet edildi',
+      ]),
+    );
+    expect(actions.join('\n')).not.toMatch(/tak[ıi]m/i);
   });
 
   it.each([

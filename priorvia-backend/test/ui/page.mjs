@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /** Arayüz dosyalarının klasörü (depo kökündeki arayüz projesi). */
-export const FRONT = path.resolve(HERE, '../../../YMH212-Yazilim-Gereksinimleri--Priorvia');
+export const FRONT = path.resolve(
+  HERE,
+  '../../../YMH212-Yazilim-Gereksinimleri--Priorvia',
+);
 
 /**
  * Test sunucusunun API adresi. Yalnızca çalıştırıcı (npm run test:ui) verir;
@@ -23,7 +26,11 @@ if (!API || /:4000\//.test(API)) {
 }
 const API_ORIGIN = API.replace(/\/api\/?$/, '');
 
-export async function loadPage(htmlFile, scripts, { storage = {}, url, setup } = {}) {
+export async function loadPage(
+  htmlFile,
+  scripts,
+  { storage = {}, url, setup } = {},
+) {
   const navigations = [];
   const errors = [];
   const vc = new VirtualConsole();
@@ -32,12 +39,23 @@ export async function loadPage(htmlFile, scripts, { storage = {}, url, setup } =
     errors.push(e.message);
   });
   vc.on('error', (...a) => errors.push(a.join(' ')));
-  const html = fs.readFileSync(path.join(FRONT, htmlFile), 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
-  const dom = new JSDOM(html, { url: url || `http://127.0.0.1:5500/${htmlFile}`, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc });
+  const html = fs
+    .readFileSync(path.join(FRONT, htmlFile), 'utf8')
+    .replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, {
+    url: url || `http://127.0.0.1:5500/${htmlFile}`,
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    virtualConsole: vc,
+  });
   const w = dom.window;
   for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
   w.fetch = (u, o) => fetch(u, o);
-  w.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+  w.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
   w.alert = (m) => w.__alerts.push(m);
   w.__alerts = [];
   w.confirm = () => true;
@@ -46,8 +64,12 @@ export async function loadPage(htmlFile, scripts, { storage = {}, url, setup } =
   Object.defineProperty(w, '__nav', { value: navigations });
   if (setup) setup(w);
   for (const s of scripts) {
-    const src = fs.readFileSync(path.join(FRONT, s), 'utf8')
-      .replace(/window\.location\.href\s*=\s*([^;]+);/g, 'window.__nav.push($1);')
+    const src = fs
+      .readFileSync(path.join(FRONT, s), 'utf8')
+      .replace(
+        /window\.location\.href\s*=\s*([^;]+);/g,
+        'window.__nav.push($1);',
+      )
       // api.js'teki geliştirme adresi yerine test sunucusu
       .replace(/http:\/\/localhost:4000/g, API_ORIGIN);
     w.eval(src);
@@ -59,7 +81,10 @@ export async function loadPage(htmlFile, scripts, { storage = {}, url, setup } =
 export const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 4000) {
   const end = Date.now() + ms;
-  while (Date.now() < end) { if (fn()) return true; await tick(25); }
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await tick(25);
+  }
   throw new Error('Kosul zamaninda saglanmadi: ' + fn.toString());
 }
 
@@ -67,7 +92,10 @@ export async function until(fn, ms = 4000) {
 export function reporter() {
   const results = [];
   return {
-    check: (name, ok, extra = '') => results.push(`${ok ? 'OK  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`),
+    check: (name, ok, extra = '') =>
+      results.push(
+        `${ok ? 'OK  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`,
+      ),
     finish() {
       console.log(results.join('\n'));
       process.exit(results.some((r) => r.startsWith('FAIL')) ? 1 : 0);

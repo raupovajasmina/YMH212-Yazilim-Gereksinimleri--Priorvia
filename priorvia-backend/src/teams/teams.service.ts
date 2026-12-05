@@ -29,7 +29,7 @@ export class TeamsService {
 
     this.events.joinTeamRoom(ownerId, team.id);
 
-    await this.logActivity(`"${name}" takımı oluşturuldu`, ownerId, team.id);
+    await this.logActivity(`"${name}" ekibi oluşturuldu`, ownerId, team.id);
 
     return team;
   }
@@ -60,7 +60,7 @@ export class TeamsService {
     if (!user) throw new NotFoundException('Kullanıcı bulunamadı.');
 
     if (await this.membership.isMember(user.id, teamId)) {
-      throw new ConflictException('Kullanıcı zaten takımda.');
+      throw new ConflictException('Kullanıcı zaten ekipte.');
     }
 
     const member = await this.prisma.teamMember.create({
@@ -73,7 +73,7 @@ export class TeamsService {
     this.events.emitToUser(user.id, 'membership:added', { teamId });
 
     await this.logActivity(
-      `${user.name} takıma davet edildi`,
+      `${user.name} ekibe davet edildi`,
       inviterId,
       teamId,
     );
@@ -107,12 +107,12 @@ export class TeamsService {
     this.events.emitToTeam(teamId, 'member:removed', { teamId, userId });
 
     await this.logActivity(
-      `${member.user.name} takımdan çıkarıldı`,
+      `${member.user.name} ekipten çıkarıldı`,
       removerId,
       teamId,
     );
 
-    return { message: 'Üye takımdan çıkarıldı.' };
+    return { message: 'Üye ekipten çıkarıldı.' };
   }
 
   /** Yalnızca PM rol değiştirebilir; ekibin son PM'inin rolü düşürülemez. */
@@ -171,7 +171,7 @@ export class TeamsService {
     });
     if (otherPms === 0) {
       throw new ConflictException(
-        'Takımın son Proje Yöneticisi (PM) çıkarılamaz veya rolü düşürülemez.',
+        'Ekibin son Proje Yöneticisi (PM) çıkarılamaz veya rolü düşürülemez.',
       );
     }
   }

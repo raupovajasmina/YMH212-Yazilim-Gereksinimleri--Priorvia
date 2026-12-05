@@ -44,10 +44,10 @@ export class MembershipService {
       where: { id: teamId },
       select: { id: true },
     });
-    if (!team) throw new NotFoundException('Takım bulunamadı.');
+    if (!team) throw new NotFoundException('Ekip bulunamadı.');
 
     const role = await this.getRole(userId, teamId);
-    if (!role) throw new ForbiddenException('Bu takımın üyesi değilsiniz.');
+    if (!role) throw new ForbiddenException('Bu ekibin üyesi değilsiniz.');
     return role;
   }
 

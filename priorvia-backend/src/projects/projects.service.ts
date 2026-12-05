@@ -185,7 +185,7 @@ export class ProjectsService {
     });
     if (count !== memberIds.length) {
       throw new BadRequestException(
-        'Proje üyeleri yalnızca takımın üyeleri arasından seçilebilir.',
+        'Proje üyeleri yalnızca ekibin üyeleri arasından seçilebilir.',
       );
     }
   }
