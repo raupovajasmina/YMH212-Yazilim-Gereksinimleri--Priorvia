@@ -83,7 +83,6 @@ document.addEventListener('DOMContentLoaded', function() {
   renderMyProfile();
   updateWelcome();
   updateUserInfo();
-  applyLanguage();
   cleanOldActivities();
   /* Her 10 dakikada bir eski aktiviteleri temizle */
   setInterval(function() {
