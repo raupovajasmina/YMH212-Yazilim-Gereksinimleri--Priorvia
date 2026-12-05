@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events.gateway';
 import { MembershipService } from '../membership/membership.service';
 import { publicUserSelect } from '../common/public-user.select';
-import { TASK_EDITOR_ROLES } from '../common/domain.constants';
+import { EDITOR_ROLES } from '../common/domain.constants';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
 const TASK_INCLUDE = {
@@ -25,7 +25,7 @@ export class TasksService {
 
   async create(dto: CreateTaskDto, creatorId: string) {
     const teamId = await this.membership.getTeamIdOfProject(dto.projectId);
-    await this.membership.assertRole(creatorId, teamId, TASK_EDITOR_ROLES);
+    await this.membership.assertRole(creatorId, teamId, EDITOR_ROLES);
     await this.assertAssigneeInTeam(dto.assigneeId, teamId);
 
     const task = await this.prisma.task.create({
@@ -61,7 +61,7 @@ export class TasksService {
 
   async update(id: string, dto: UpdateTaskDto, userId: string) {
     const teamId = await this.membership.getTeamIdOfTask(id);
-    await this.membership.assertRole(userId, teamId, TASK_EDITOR_ROLES);
+    await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
     await this.assertAssigneeInTeam(dto.assigneeId, teamId);
 
     const updated = await this.prisma.task.update({
@@ -88,7 +88,7 @@ export class TasksService {
 
   async remove(id: string, userId: string) {
     const teamId = await this.membership.getTeamIdOfTask(id);
-    await this.membership.assertRole(userId, teamId, TASK_EDITOR_ROLES);
+    await this.membership.assertRole(userId, teamId, EDITOR_ROLES);
 
     const task = await this.prisma.task.delete({ where: { id } });
     this.events.emitToProject(task.projectId, 'task:deleted', { id });

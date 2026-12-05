@@ -126,7 +126,7 @@ olmayan kayıt `404 Not Found` alır.
 | POST   | `/api/teams/:id/invite`              | Üye davet et (`email`); MEMBER olarak eklenir    | PM           |
 | PATCH  | `/api/teams/:id/members/:userId`     | Rol değiştir (`role`: PM/MEMBER/VIEWER)          | PM           |
 | DELETE | `/api/teams/:teamId/members/:userId` | Üyeyi ekipten çıkar                              | PM           |
-| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) | Üye          |
+| POST   | `/api/projects`                      | Proje oluştur (`name`, `teamId`, `description?`) | PM, MEMBER   |
 | GET    | `/api/projects/team/:teamId`         | Ekibin projeleri                                 | Üye          |
 | GET    | `/api/projects/:id`                  | Proje ve görevleri                               | Üye          |
 | DELETE | `/api/projects/:id`                  | Projeyi sil                                      | PM           |
@@ -142,7 +142,7 @@ Ek kurallar:
 
 - Ekibin son PM'i çıkarılamaz ve rolü düşürülemez (`409 Conflict`).
 - Görev (`assigneeId`) yalnızca aynı ekibin bir üyesine atanabilir; aksi hâlde `400 Bad Request`.
-- `VIEWER` okuyabilir ama görev oluşturamaz, güncelleyemez, silemez.
+- `VIEWER` okuyabilir ama görev ve proje oluşturamaz, görev güncelleyemez veya silemez.
 
 ## WebSocket
 

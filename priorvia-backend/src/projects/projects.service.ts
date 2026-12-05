@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MembershipService } from '../membership/membership.service';
-import { TeamRole } from '../common/domain.constants';
+import { EDITOR_ROLES, TeamRole } from '../common/domain.constants';
 import { publicUserSelect } from '../common/public-user.select';
 import { CreateProjectDto } from './dto/project.dto';
 
@@ -12,9 +12,9 @@ export class ProjectsService {
     private membership: MembershipService,
   ) {}
 
-  /** Ekibin herhangi bir üyesi proje oluşturabilir. */
+  /** Proje oluşturma PM ve MEMBER'a açık; VIEWER oluşturamaz. */
   async create(dto: CreateProjectDto, userId: string) {
-    await this.membership.assertMember(userId, dto.teamId);
+    await this.membership.assertRole(userId, dto.teamId, EDITOR_ROLES);
 
     const project = await this.prisma.project.create({
       data: dto,

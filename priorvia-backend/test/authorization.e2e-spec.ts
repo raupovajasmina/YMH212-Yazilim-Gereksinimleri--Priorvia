@@ -265,6 +265,14 @@ describe('Yetkilendirme ve güvenlik (e2e)', () => {
   });
 
   describe('rol kuralları', () => {
+    it('VIEWER proje oluşturamaz → 403', async () => {
+      const res = await call('post', '/projects', viewer, {
+        name: 'x',
+        teamId: teamA,
+      });
+      expect(res.status).toBe(403);
+    });
+
     it('VIEWER görev oluşturamaz, güncelleyemez, silemez → 403', async () => {
       expect(
         (
