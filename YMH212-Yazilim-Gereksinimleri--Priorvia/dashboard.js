@@ -41,7 +41,22 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 
-/* ── STATE ────────────────────────────────────── */
+/* ── STATE ──────────────────────────────────────────
+   Sunucudan gelen veriler: ekipler, üyeler, projeler, görevler, istatistikler,
+   aktivite akışı (backend + Socket.IO).
+
+   YALNIZCA BU TARAYICIDA (localStorage) — backend henüz desteklemiyor:
+   - Bildirimler ............ 'priorvia_notifs'            (bkz. NOTIFICATIONS)
+   - Arşiv (PM onayı) ....... 'priorvia_archive'           (Aşama 4'te backend'e taşınacak)
+   - Kapatılan uyarılar ..... 'priorvia_dismissed_alerts'  (bkz. ALERTS)
+   - Görev ilerleme yüzdesi . 'priorvia_task_progress'     (bkz. GÖREVLER)
+   - Görev yorumları ........ 'priorvia_comments'          (bkz. REVIEW YORUM SİSTEMİ)
+   - Profil ayarları ........ 'priorvia_myprofile'         (görünen ad, telefon, GitHub)
+   - Tercihler .............. 'priorvia_dark', 'priorvia_theme_mode', 'priorvia_lang',
+                              'priorvia_notif_prefs', 'priorvia_col_labels',
+                              'priorvia_tags', 'priorvia_team_id'
+   Takvim ayrı veri tutmaz; backend'den gelen görevlerin bitiş tarihlerinden çizilir.
+   Oturum: 'token' ve 'priorvia_user' ({ id, name, email }) — bkz. api.js. */
 var tasks       = [];   /* aktif ekibin tüm projelerinin görevleri — backend'den (GET /tasks/project/:id) */
 var activities  = [];   /* aktif ekibin aktivite akışı — backend'den (GET /stats/team/:teamId/activity) */
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
@@ -483,7 +498,8 @@ function saveMyProfile(data) {
  
   localStorage.setItem('priorvia_myprofile', JSON.stringify(data));
   currentUser = data.name;
-  localStorage.setItem('priorvia_user', data.name);
+  /* 'priorvia_user' oturum özetidir ({ id, name, email }, api.js); profil adı
+     yalnızca yerel olduğundan oraya yazılmaz. */
   updateUserInfo();
 }
 
@@ -1151,7 +1167,10 @@ function renderMyTasks() {
   html += '</div>';
   list.innerHTML = html;
 }
-/* ── NOTIFICATIONS ────────────────────────────── */
+/* ── NOTIFICATIONS ──────────────────────────────────
+   [YEREL] Bildirimler backend'de yok: yalnızca bu tarayıcıda, yalnızca bu
+   kullanıcının kendi işlemlerinden üretilir ('priorvia_notifs'). Diğer
+   üyelerin değişiklikleri pano ve aktivite akışında canlı görünür. */
 function addNotif(text, type) {
   notifications.unshift({
     id: Date.now().toString(),
@@ -1329,7 +1348,9 @@ function deleteSelectedNotifs() {
   showSaveBar(selected.length + ' bildirim silindi.');
 }
 
-/* ── CALENDAR ─────────────────────────────────── */
+/* ── CALENDAR ───────────────────────────────────────
+   Takvim backend'den gelen görevlerin bitiş tarihlerini gösterir; takvime
+   özel etkinlik/hatırlatma desteği backend'de yok. */
 function initCalendar() {
   var monthNames = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 
@@ -1569,7 +1590,9 @@ function deleteTask(id) {
     .catch(function(err) { showSaveBar(err.message); });
 }
 
-/* ── ALERTS ───────────────────────────────────── */
+/* ── ALERTS ─────────────────────────────────────────
+   Uyarılar backend görevlerinden hesaplanır; kapatılanlar [YEREL]
+   ('priorvia_dismissed_alerts'). */
 function updateAlerts() {
   var list = document.getElementById('alertList');
   if (!list) return;
@@ -2014,7 +2037,10 @@ function roleCellHtml(m, roleLabel, roleCls) {
     '</select>';
 }
 
-/* ── PROFİL MODAL ─────────────────────────────── */
+/* ── PROFİL MODAL ───────────────────────────────────
+   [YEREL] Profil ayarları backend'de yok ('priorvia_myprofile'): görünen ad,
+   telefon ve GitHub yalnızca bu tarayıcıda değişir; diğer üyeler sunucudaki
+   adı görür. Üyelerin telefon/GitHub bilgisi yoktur. */
 var profileModalMode = 'view';
 
 function openMyProfile() {
@@ -2136,7 +2162,8 @@ function closeProfileModal() {
   document.getElementById('prfOverlay').classList.remove('open');
 }
 
-/* ── PROFİLİM VIEW ────────────────────────────── */
+/* ── PROFİLİM VIEW ──────────────────────────────────
+   [YEREL] bkz. PROFİL MODAL. */
 function renderMyProfile() {
   var profile = getMyProfile();
   var roleLabels = { pm:'Proje Yöneticisi', member:'Ekip Üyesi', viewer:'Görüntüleyici' };
@@ -2193,8 +2220,7 @@ function saveMyProfileFromView() {
   };
  
   localStorage.setItem('priorvia_myprofile', JSON.stringify(data));
-  currentUser = data.name;
-  localStorage.setItem('priorvia_user', data.name);
+  currentUser = data.name; /* yalnızca yerel görünen ad; oturum özetine yazılmaz */
  
  
   updateUserInfo();
@@ -2250,6 +2276,8 @@ function timeAgo(ts) {
 }
 /* ================================================
    AYARLAR — settings.js — dashboard.js sonuna ekle
+   [YEREL] Tüm ayarlar (profil, tema, dil, bildirim tercihleri, sütun ve
+   etiket adları) yalnızca bu tarayıcıda saklanır; backend'de karşılığı yok.
    ================================================ */
 
 /* ── Sekme Geçişi ─────────────────────────────── */
@@ -2516,7 +2544,9 @@ function renderSettings() {
 
 
 
-/* ── DAVET LİNKİ ──────────────────────────────── */
+/* ── DAVET LİNKİ ────────────────────────────────────
+   [YEREL / DEMO] Backend'de davet bağlantısı yok; üretilen link kimseyi
+   ekibe eklemez. Gerçek davet: Ekip → "Üye Davet Et" (POST /teams/:id/invite). */
 function generateInviteLink() {
   var profile = getMyProfile();
   var inviteCode = btoa(JSON.stringify({
@@ -2986,7 +3016,9 @@ if (_origThemeToggle) {
     setTimeout(renderDashChart, 300);
   });
 }
-/* ── REVIEW YORUM SİSTEMİ ───────────────────────── */
+/* ── REVIEW YORUM SİSTEMİ ─────────────────────────────
+   [YEREL] Görev yorumları backend'de yok ('priorvia_comments'): yalnızca bu
+   tarayıcıda görünür, diğer üyelere iletilmez. */
 
 /* Yorumları localStorage'dan oku */
 function getTaskComments(taskId) {
