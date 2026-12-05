@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TaskStatus } from '../common/domain.constants';
 
 @Injectable()
 export class StatsService {
@@ -8,9 +9,11 @@ export class StatsService {
   async getProjectStats(projectId: string) {
     const [total, done, inProgress, todo] = await Promise.all([
       this.prisma.task.count({ where: { projectId } }),
-      this.prisma.task.count({ where: { projectId, status: 'DONE' } }),
-      this.prisma.task.count({ where: { projectId, status: 'IN_PROGRESS' } }),
-      this.prisma.task.count({ where: { projectId, status: 'TODO' } }),
+      this.prisma.task.count({ where: { projectId, status: TaskStatus.DONE } }),
+      this.prisma.task.count({
+        where: { projectId, status: TaskStatus.IN_PROGRESS },
+      }),
+      this.prisma.task.count({ where: { projectId, status: TaskStatus.TODO } }),
     ]);
 
     const completionRate = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -44,7 +47,7 @@ export class StatsService {
     const [total, done] = await Promise.all([
       this.prisma.task.count({ where: { projectId: { in: projectIds } } }),
       this.prisma.task.count({
-        where: { projectId: { in: projectIds }, status: 'DONE' },
+        where: { projectId: { in: projectIds }, status: TaskStatus.DONE },
       }),
     ]);
 
