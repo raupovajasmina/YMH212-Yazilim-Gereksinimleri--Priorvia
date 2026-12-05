@@ -3451,11 +3451,44 @@ body.dark-mode .db-team-proj-selector {
   background: #1e2d22;
   border-color: #253825;
 }
-/* ── Arşiv: silme butonu sütunu ──────────────── */
+/* ── Arşiv: geri yükle / kalıcı sil sütunu (PM) ── */
 .db-archive-header,
 .db-archive-row {
-  grid-template-columns: 1fr 140px 120px 100px 160px 44px;
+  grid-template-columns: 1fr 140px 120px 90px 110px 76px;
 }
+.db-archive-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* ── Arşiv onayı: "PM Onayı Bekliyor" rozeti ve ret düğmesi ── */
+.db-pending-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6d28d9;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  padding: 1px 7px;
+  border-radius: 20px;
+  margin-left: 4px;
+  letter-spacing: 0.03em;
+}
+.db-mt-pending { background: #f5f3ff; color: #6d28d9; }
+.db-action-reject {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.db-action-reject:hover {
+  background: #fee2e2;
+  border-color: #ef4444;
+}
+body.dark-mode .db-pending-badge,
+body.dark-mode .db-mt-pending { background: #1a0d2a; color: #a78bfa; border-color: #2e1a47; }
+body.dark-mode .db-action-reject { background: #2a0d0d; color: #f87171; border-color: #4c1d1d; }
 
 /* ── Bildirimler: toolbar ────────────────────── */
 .db-notif-toolbar {

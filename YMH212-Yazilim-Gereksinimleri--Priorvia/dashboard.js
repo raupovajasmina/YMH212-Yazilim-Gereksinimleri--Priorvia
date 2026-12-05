@@ -42,11 +42,10 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /* ── STATE ──────────────────────────────────────────
-   Sunucudan gelen veriler: ekipler, üyeler, projeler, görevler, istatistikler,
-   aktivite akışı, bildirimler (backend + Socket.IO).
+   Sunucudan gelen veriler: ekipler, üyeler, projeler, görevler, arşiv ve PM
+   onayı, istatistikler, aktivite akışı, bildirimler (backend + Socket.IO).
 
    YALNIZCA BU TARAYICIDA (localStorage) — backend henüz desteklemiyor:
-   - Arşiv (PM onayı) ....... 'priorvia_archive'           (Aşama 4'te backend'e taşınacak)
    - Kapatılan uyarılar ..... 'priorvia_dismissed_alerts'  (bkz. ALERTS)
    - Görev ilerleme yüzdesi . 'priorvia_task_progress'     (bkz. GÖREVLER)
    - Görev yorumları ........ 'priorvia_comments'          (bkz. REVIEW YORUM SİSTEMİ)
@@ -60,7 +59,7 @@ var tasks       = [];   /* aktif ekibin tüm projelerinin görevleri — backend
 var activities  = [];   /* aktif ekibin aktivite akışı — backend'den (GET /stats/team/:teamId/activity) */
 var teamMembers = [];   /* aktif ekibin üyeleri — backend'den (GET /teams/my) */
 var projects    = [];   /* aktif ekibin projeleri — backend'den (GET /projects/team/:teamId) */
-var archived    = JSON.parse(localStorage.getItem('priorvia_archive')  || '[]');
+var archived    = [];   /* aktif ekibin arşivlenmiş görevleri — backend'den (GET /tasks/archive/team/:teamId) */
 var notifications = [];   /* kendi bildirimlerim — backend'den (GET /notifications) */
 var dragId      = null;
 var editId      = null;
@@ -182,11 +181,6 @@ function saveTaskProgress(id, value) {
   localStorage.setItem(TASK_PROGRESS_KEY, JSON.stringify(map));
 }
 
-/* Arşiv backend'de yok (Aşama 4): arşivlenen görev YALNIZCA bu tarayıcıda panodan gizlenir. */
-function isArchivedLocally(id) {
-  return archived.some(function(a){ return a.id === id; });
-}
-
 /** Backend görevini arayüz biçimine çevirir (durum/öncelik eşlemeleri api.js'te). */
 function mapTask(t) {
   return {
@@ -201,44 +195,67 @@ function mapTask(t) {
     assignee:      t.assignee ? t.assignee.name : '',
     assigneeEmail: t.assignee ? t.assignee.email : '',
     creatorId:     t.creatorId,
+    archivedAt:    t.archivedAt || null,
+    /* PM onayı bekleyen arşiv isteği (yalnızca tamamlanan görevlerde) */
+    approvalRequested:   !!t.approvalRequested,
+    approvalRequestedBy: t.approvalRequestedBy ? t.approvalRequestedBy.name : '',
     createdAt:     t.createdAt,
     updatedAt:     t.updatedAt,
     progress:      getTaskProgressMap()[t.id] || 0
   };
 }
 
-/** Aktif ekibin tüm projelerinin görevlerini yükler. */
+/** Aktif ekibin tüm projelerinin (arşivlenmemiş) görevlerini ve ekibin arşivini yükler. */
 function loadTasks() {
   if (!currentTeam) {
     tasks = [];
+    archived = [];
     refreshTaskViews();
+    renderArchive();
     return Promise.resolve();
   }
   var teamId = currentTeam.id;
-  return Promise.all(projects.map(function(p) {
-    return apiRequest('GET', '/tasks/project/' + p.id);
-  }))
-    .then(function(lists) {
+  return Promise.all([
+    Promise.all(projects.map(function(p) {
+      return apiRequest('GET', '/tasks/project/' + p.id);
+    })),
+    apiRequest('GET', '/tasks/archive/team/' + teamId)
+  ])
+    .then(function(res) {
       if (!currentTeam || currentTeam.id !== teamId) return; /* bu arada ekip değişti */
-      tasks = [].concat.apply([], lists)
-        .filter(function(t){ return !isArchivedLocally(t.id); })
-        .map(mapTask);
+      tasks = [].concat.apply([], res[0]).map(mapTask);
+      archived = res[1].map(mapTask);
       refreshTaskViews();
+      renderArchive();
     })
     .catch(function(err) { showSaveBar(err.message); });
 }
 
-/** Backend'den gelen görevi listeye ekler ya da günceller; arayüz görevini döndürür. */
+/**
+ * Backend'den gelen görevi listeye ekler ya da günceller; arayüz görevini döndürür.
+ * Arşivlenen görev panodan çıkıp arşive, geri yüklenen görev arşivden panoya geçer.
+ */
 function upsertTask(apiTask) {
   var task = mapTask(apiTask);
-  if (isArchivedLocally(task.id)) return task;
-  var i = tasks.findIndex(function(t){ return t.id === task.id; });
-  if (i === -1) tasks.push(task); else tasks[i] = task;
+  var wasArchived = archived.some(function(t){ return t.id === task.id; });
+  if (task.archivedAt) {
+    tasks = tasks.filter(function(t){ return t.id !== task.id; });
+    archived = archived.filter(function(t){ return t.id !== task.id; });
+    archived.unshift(task);
+    archived.sort(function(x, y){ return x.archivedAt < y.archivedAt ? 1 : -1; });
+  } else {
+    archived = archived.filter(function(t){ return t.id !== task.id; });
+    var i = tasks.findIndex(function(t){ return t.id === task.id; });
+    if (i === -1) tasks.push(task); else tasks[i] = task;
+  }
+  if (task.archivedAt || wasArchived) renderArchive();
   return task;
 }
 
+/** Görevi hem panodan hem arşivden çıkarır (yalnızca yerel liste). */
 function removeTaskLocal(id) {
   tasks = tasks.filter(function(t){ return t.id !== id; });
+  archived = archived.filter(function(t){ return t.id !== id; });
 }
 
 /** Görevlere bağlı tüm görünümleri yeniler. */
@@ -325,9 +342,10 @@ function connectLive() {
       socket.on('task:created', onLiveTask);
       socket.on('task:updated', onLiveTask);
       socket.on('task:deleted', function(data) {
-        if (!tasks.some(function(t){ return t.id === data.id; })) return;
+        var inArchive = archived.some(function(t){ return t.id === data.id; });
+        if (!inArchive && !tasks.some(function(t){ return t.id === data.id; })) return;
         removeTaskLocal(data.id);
-        refreshTaskViews();
+        if (inArchive) renderArchive(); else refreshTaskViews();
       });
 
       /* Rol değişince / ekipten çıkarılınca sunucu bizi o ekibin odalarından
@@ -366,7 +384,9 @@ function connectLive() {
         if (!isCurrentTeam(data.teamId)) return;
         projects = projects.filter(function(x){ return x.id !== data.id; });
         tasks = tasks.filter(function(t){ return t.projectId !== data.id; });
+        archived = archived.filter(function(t){ return t.projectId !== data.id; });
         if (dashSelectedProject === data.id) dashSelectedProject = '';
+        renderArchive();
         refreshProjectViews();
         refreshTaskViews();
       });
@@ -894,28 +914,114 @@ function saveTask() {
     .then(function() { taskSaving = false; updateTaskFormReady(); });
 }
 
-/* ── ARCHIVE TASK (PM Approval) ───────────────────
-   Arşiv backend'de yok — Aşama 4'te sunucuya taşınacak. Şimdilik görevin
-   kopyası localStorage'a yazılır ve görev YALNIZCA bu tarayıcıda panodan
-   gizlenir; backend'deki görev silinmez, diğer üyeler görmeye devam eder. */
+/* ── ARŞİV VE PM ONAYI (backend) ───────────────────
+   Tamamlanan görev için MEMBER arşiv onayı ister (POST /tasks/:id/approval-request);
+   PM onaylarsa görev arşive gider (/approve), reddederse istek kalkar (/reject).
+   PM tamamlanan görevi istek olmadan da doğrudan arşivleyebilir (/approve).
+   Arşiv ekibin tüm üyelerine görünür; geri yükleme (/restore) ve kalıcı silme
+   (DELETE /tasks/:id) PM'indir. Arşivlenen görevler Kanban'da ve istatistiklerde
+   sayılmaz. Değişiklikler diğer üyelere 'task:updated' ile canlı yansır. */
+
+/** Görevin arayüzdeki durumu: onay bekleyen tamamlanmış görev 'pending_approval' görünür. */
+function displayStatus(task) {
+  return task.status === 'done' && task.approvalRequested ? 'pending_approval' : task.status;
+}
+
+function findAnyTask(id) {
+  return tasks.find(function(t){ return t.id === id; }) ||
+         archived.find(function(t){ return t.id === id; });
+}
+
+/** Arşiv uç noktalarını çağırır; dönen görev panoya/arşive işlenir. */
+function archiveAction(id, action, doneMsg) {
+  return apiRequest('POST', '/tasks/' + id + '/' + action)
+    .then(function(apiTask) {
+      upsertTask(apiTask);
+      refreshTaskViews();
+      showSaveBar(doneMsg);
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
+
+/** MEMBER (veya PM): tamamlanan görev için arşiv onayı ister. */
+function requestArchiveApproval(id) {
+  if (!canEdit()) return;
+  var task = tasks.find(function(t){ return t.id === id; });
+  if (!task || task.status !== 'done' || task.approvalRequested) return;
+  return archiveAction(id, 'approval-request', 'Arşiv onayı istendi; PM onayı bekleniyor.');
+}
+
+/** PM: görevi arşive alır (bekleyen istek varsa onaylar). */
 function archiveTask(id) {
   if (!isPM()) return;
   var task = tasks.find(function(t){ return t.id === id; });
+  if (!task || task.status !== 'done') return;
+  var q = task.approvalRequested
+    ? '"' + task.title + '" için arşiv isteği onaylanacak ve görev arşive taşınacak. Devam edilsin mi?'
+    : '"' + task.title + '" arşive taşınacak. PM olarak onaylıyor musunuz?';
+  if (!confirm(q)) return;
+  return archiveAction(id, 'approve', 'Görev arşive taşındı.');
+}
+
+/** PM: bekleyen arşiv isteğini reddeder; görev panoda kalır. */
+function rejectArchive(id) {
+  if (!isPM()) return;
+  var task = tasks.find(function(t){ return t.id === id; });
+  if (!task || !task.approvalRequested) return;
+  if (!confirm('"' + task.title + '" için arşiv isteği reddedilecek. Devam edilsin mi?')) return;
+  return archiveAction(id, 'reject', 'Arşiv isteği reddedildi.');
+}
+
+/** PM: görevi arşivden panoya geri yükler. */
+function restoreArchivedTask(id) {
+  if (!isPM()) return;
+  var task = archived.find(function(t){ return t.id === id; });
   if (!task) return;
-  if (!confirm('"' + task.title + '" arşive taşınacak. PM olarak onaylıyor musunuz?')) return;
+  return archiveAction(id, 'restore', 'Görev arşivden geri yüklendi.');
+}
 
-  var archivedTask = Object.assign({}, task, {
-    archivedAt: new Date().toISOString(),
-    archivedBy: currentUser
-  });
-  archived.push(archivedTask);
-  removeTaskLocal(id);
+/** PM: arşivdeki görevi kalıcı olarak siler. */
+function deleteArchivedTask(id) {
+  if (!isPM()) return;
+  var task = archived.find(function(t){ return t.id === id; });
+  if (!task) return;
+  if (!confirm('"' + task.title + '" arşivden kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?')) return;
+  return apiRequest('DELETE', '/tasks/' + id)
+    .then(function() {
+      removeTaskLocal(id);
+      saveTaskProgress(id, 0);
+      renderArchive();
+      showSaveBar('Görev arşivden kalıcı olarak silindi.');
+    })
+    .catch(function(err) { showSaveBar(err.message); });
+}
 
-
-  localStorage.setItem('priorvia_archive', JSON.stringify(archived));
-  refreshTaskViews();
-  renderArchive();
-  showSaveBar('Görev arşive taşındı.');
+/** Kart ve listelerde tamamlanan görevin arşiv/onay düğmeleri (rol ve onay durumuna göre). */
+function archiveButtonsHTML(task, variant) {
+  if (task.status !== 'done') return '';
+  var id = task.id;
+  var pill = variant === 'pill';
+  var icon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg>';
+  var xIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  var checkIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
+  if (isPM()) {
+    if (task.approvalRequested) {
+      return pill
+        ? '<button class="db-action-pill db-action-archive" onclick="archiveTask(\'' + id + '\')">Onayla ve Arşivle</button>' +
+          '<button class="db-action-pill db-action-reject" onclick="rejectArchive(\'' + id + '\')">Reddet</button>'
+        : '<button class="db-card-btn" title="Onayla ve Arşivle (PM)" onclick="archiveTask(\'' + id + '\')">' + checkIcon + '</button>' +
+          '<button class="db-card-btn danger" title="Arşiv isteğini reddet (PM)" onclick="rejectArchive(\'' + id + '\')">' + xIcon + '</button>';
+    }
+    return pill
+      ? '<button class="db-action-pill db-action-archive" onclick="archiveTask(\'' + id + '\')">Arşivle (PM)</button>'
+      : '<button class="db-card-btn" title="Arşivle (PM)" onclick="archiveTask(\'' + id + '\')">' + icon + '</button>';
+  }
+  if (canEdit() && !task.approvalRequested) {
+    return pill
+      ? '<button class="db-action-pill db-action-archive" onclick="requestArchiveApproval(\'' + id + '\')">Arşiv Onayı İste</button>'
+      : '<button class="db-card-btn" title="Arşiv onayı iste" onclick="requestArchiveApproval(\'' + id + '\')">' + icon + '</button>';
+  }
+  return '';
 }
 
 /* ── ARŞİV RENDER ───────────────────────────────────────────────────────── */
@@ -923,27 +1029,34 @@ function renderArchive() {
   var list = document.getElementById('archiveList');
   if (!list) return;
   if (archived.length === 0) {
-    list.innerHTML = '<div class="db-empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg><p>Arşivde henüz görev yok.</p><span>Tamamlanan görevleri PM onayıyla arşivleyebilirsiniz.</span></div>';
+    list.innerHTML = '<div class="db-empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg><p>Arşivde henüz görev yok.</p><span>Tamamlanan görevler PM onayıyla arşive taşınır.</span></div>';
     return;
   }
 
-  var html = '<div class="db-archive-table">';
-  html += '<div class="db-archive-header"><span>GÖREV</span><span>ATANAN</span><span>PROJE</span><span>TAMAMLANMA</span><span>ARŞİVLEYEN PM</span><span></span></div>';
+  var fmt = function(iso, withYear) {
+    var o = { day: 'numeric', month: 'short' };
+    if (withYear) o.year = 'numeric';
+    return new Date(iso).toLocaleDateString('tr-TR', o);
+  };
 
-  archived.slice().reverse().forEach(function(t) {
+  var html = '<div class="db-archive-table">';
+  html += '<div class="db-archive-header"><span>GÖREV</span><span>ATANAN</span><span>PROJE</span><span>TESLİM</span><span>ARŞİVLENME</span><span></span></div>';
+
+  archived.forEach(function(t) {
     var proj = projects.find(function(p){ return p.id === t.projectId; });
-    var archivedDate = new Date(t.archivedAt).toLocaleDateString('tr-TR', {day:'numeric', month:'short', year:'numeric'});
-    var doneDate = t.doneAt ? new Date(t.doneAt).toLocaleDateString('tr-TR', {day:'numeric', month:'short'}) : archivedDate;
-    html += '<div class="db-archive-row">' +
+    html += '<div class="db-archive-row" data-task-id="' + escHtml(t.id) + '">' +
       '<div class="db-archive-task"><span class="db-archive-check">✓</span><div><div class="db-archive-title">' + escHtml(t.title) + '</div>' +
       (t.desc ? '<div class="db-archive-desc">' + escHtml(t.desc.substring(0,60)) + (t.desc.length>60?'...':'') + '</div>' : '') +
       '</div></div>' +
       '<div>' + (t.assignee ? '<span class="db-card-assignee">' + escHtml(initials(t.assignee)) + '</span> ' + escHtml(t.assignee) : '—') + '</div>' +
       '<div>' + (proj ? '<span class="db-proj-badge db-proj-' + proj.color + '">' + escHtml(proj.name) + '</span>' : '—') + '</div>' +
-      '<div class="db-archive-date">' + doneDate + '</div>' +
-      '<div class="db-archive-pm"><span class="db-role-badge db-role-pm">' + escHtml(t.archivedBy || currentUser) + '</span></div>' +
-      '<div style="text-align:right">' +
-        '<button class="db-remove-btn" title="Arşivden Sil" onclick="deleteArchivedTask(\'' + t.id + '\')">' +
+      '<div class="db-archive-date">' + (t.date ? fmt(t.date) : '—') + '</div>' +
+      '<div class="db-archive-date">' + fmt(t.archivedAt, true) + '</div>' +
+      '<div class="db-archive-actions requires-pm">' +
+        '<button class="db-remove-btn" title="Geri Yükle" onclick="restoreArchivedTask(\'' + t.id + '\')">' +
+          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.93"/></svg>' +
+        '</button>' +
+        '<button class="db-remove-btn" title="Kalıcı Olarak Sil" onclick="deleteArchivedTask(\'' + t.id + '\')">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
             '<polyline points="3 6 5 6 21 6"/>' +
             '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
@@ -955,16 +1068,6 @@ function renderArchive() {
   });
   html += '</div>';
   list.innerHTML = html;
-}
-
-function deleteArchivedTask(id) {
-  var task = archived.find(function(t){ return t.id === id; });
-  if (!task) return;
-  if (!confirm('"' + task.title + '" arşivden kalıcı olarak silinecek. Emin misiniz?')) return;
-  archived = archived.filter(function(t){ return t.id !== id; });
-  localStorage.setItem('priorvia_archive', JSON.stringify(archived));
-  renderArchive();
-  showSaveBar('Görev arşivden silindi.');
 }
 
 /* ── PROJECTS ─────────────────────────────────── */
@@ -1181,8 +1284,9 @@ function renderMyTasks() {
   myTasks.forEach(function(task) {
     var proj        = projects.find(function(p){ return p.id === task.projectId; });
     var pLabel      = { high:'YÜKSEK', med:'ORTA', low:'DÜŞÜK' }[task.priority] || 'ORTA';
-    var statusLabel = { todo:'Yapılacak', inprogress:'Devam Ediyor', done:'Tamamlandı', pending_approval:'PM Onayı Bekliyor' }[task.status] || task.status;
-    var statusCls   = { todo:'db-mt-todo', inprogress:'db-mt-prog', done:'db-mt-done', pending_approval:'db-mt-pending' }[task.status] || 'db-mt-todo';
+    var shownStatus = displayStatus(task);
+    var statusLabel = { todo:'Yapılacak', inprogress:'Devam Ediyor', done:'Tamamlandı', pending_approval:'PM Onayı Bekliyor' }[shownStatus] || shownStatus;
+    var statusCls   = { todo:'db-mt-todo', inprogress:'db-mt-prog', done:'db-mt-done', pending_approval:'db-mt-pending' }[shownStatus] || 'db-mt-todo';
  
     var dateHtml   = '';
     var isOverdue  = false;
@@ -1231,9 +1335,7 @@ function renderMyTasks() {
         (task.status === 'done'
           ? '<button class="db-action-pill db-action-review" onclick="openReviewModal(\'' + task.id + '\')">👁 Review</button>'
           : '') +
-        (task.status === 'done'
-          ? '<button class="db-action-pill db-action-archive requires-pm" onclick="archiveTask(\'' + task.id + '\')">Arşivle (PM)</button>'
-          : '') +
+        archiveButtonsHTML(task, 'pill') +
       '</div>' +
     '</div>';
   });
@@ -1246,7 +1348,13 @@ function renderMyTasks() {
    gelir (kişisel "user:<id>" odası). Okundu/sil işlemleri backend'de yapılır.
    Bildirim tercihleri (Ayarlar) [YEREL] kalır ve henüz bildirim üretimini
    etkilemez. Yaklaşan/gecikmiş teslimler ayrıca "Uyarılar" panelindedir. */
-var NOTIF_UI_TYPE = { TASK_ASSIGNED: 'new', TASK_DUE_SOON: 'warn' };
+var NOTIF_UI_TYPE = {
+  TASK_ASSIGNED:      'new',
+  TASK_DUE_SOON:      'warn',
+  APPROVAL_REQUESTED: 'archive',
+  APPROVAL_APPROVED:  'archive',
+  APPROVAL_REJECTED:  'update'
+};
 
 function mapNotification(n) {
   return {
@@ -1606,13 +1714,14 @@ function buildCard(task) {
   var proj = projects.find(function(p){ return p.id === task.projectId; });
   var projHTML = proj ? '<span class="db-proj-badge db-proj-' + proj.color + '">' + escHtml(proj.name.substring(0,12)) + '</span>' : '';
   var assigneeHTML = task.assignee ? '<span class="db-card-assignee">' + escHtml(initials(task.assignee)) + '</span>' : '';
-  var archiveBtn = task.status === 'done'
-    ? '<button class="db-card-btn requires-pm" title="Arşivle (PM)" onclick="archiveTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg></button>'
+  var archiveBtn = archiveButtonsHTML(task, 'icon');
+  var pendingHTML = task.approvalRequested
+    ? '<span class="db-pending-badge" title="' + escHtml(task.approvalRequestedBy ? task.approvalRequestedBy + ' arşiv onayı istedi' : 'Arşiv onayı istendi') + '">PM Onayı Bekliyor</span>'
     : '';
 
   card.innerHTML =
     '<div class="db-card-top"><span class="priority-tag ' + task.priority + '">' + pLabel + '</span>' +
-    overdueHTML +
+    overdueHTML + pendingHTML +
    '<div class="db-card-actions">' + archiveBtn +
       '<button class="db-card-btn requires-editor" title="Düzenle" onclick="openEditDrawer(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
       '<button class="db-card-btn danger requires-editor" title="Sil" onclick="deleteTask(\'' + task.id + '\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg></button>' +
@@ -2516,7 +2625,7 @@ function sttExportJSON() {
     tasks:      tasks,
     projects:   projects,
     team:       teamMembers,
-    archive:    JSON.parse(localStorage.getItem('priorvia_archive')  || '[]'),
+    archive:    archived,
   };
   var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   var url  = URL.createObjectURL(blob);
@@ -2557,23 +2666,31 @@ function sttExportCSV() {
 }
 
 /* ── Tehlikeli İşlemler ───────────────────────── */
+/** PM: ekibin arşivindeki tüm görevleri sunucudan kalıcı olarak siler. */
 function sttClearArchive() {
-  if (!confirm('Arşiv temizlenecek. Bu işlem geri alınamaz. Emin misiniz?')) return;
-  archived = [];
-  localStorage.setItem('priorvia_archive', JSON.stringify(archived));
-  renderArchive();
-  showSaveBar('Arşiv temizlendi.');
+  if (!isPM()) return;
+  if (archived.length === 0) { showSaveBar('Arşiv zaten boş.'); return; }
+  if (!confirm('Arşivdeki ' + archived.length + ' görev sunucudan kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?')) return;
+  var ids = archived.map(function(t){ return t.id; });
+  Promise.all(ids.map(function(id) {
+    return apiRequest('DELETE', '/tasks/' + id).then(function() {
+      removeTaskLocal(id);
+      saveTaskProgress(id, 0);
+    });
+  }))
+    .then(function() { showSaveBar('Arşiv temizlendi.'); })
+    .catch(function(err) { showSaveBar(err.message); })
+    .then(function() { renderArchive(); });
 }
 
 function sttResetAll() {
   /* Yalnızca yerel veriler: görev/proje/ekip sunucuda, buradan silinmez */
-  if (!confirm('Bu tarayıcıdaki yerel veriler (arşiv) silinecek. Sunucudaki görev, proje ve ekip verileri etkilenmez. Devam edilsin mi?')) return;
+  if (!confirm('Bu tarayıcıdaki eski yerel kayıtlar silinecek. Sunucudaki görev, proje, ekip ve arşiv verileri etkilenmez. Devam edilsin mi?')) return;
   ['priorvia_tasks','priorvia_projects','priorvia_team','priorvia_archive',
    'priorvia_notifs','priorvia_activity'].forEach(function(k){ /* eski yerel anahtarlar */
     localStorage.removeItem(k);
   });
-  archived=[];
-  loadTasks(); renderArchive();
+  loadTasks();
   showSaveBar('Yerel veriler sıfırlandı.');
 }
 
@@ -2817,7 +2934,8 @@ function openReviewModal(taskId) {
   var prEl = document.getElementById('rvPriority');
   if (prEl) { prEl.textContent = pLabel; prEl.className = 'priority-tag ' + task.priority; }
   var stEl = document.getElementById('rvStatus');
-  if (stEl) { stEl.textContent = statusMap[task.status] || task.status; stEl.className = 'db-mt-status ' + (statusCls[task.status] || 'db-mt-done'); }
+  var shown = displayStatus(task);
+  if (stEl) { stEl.textContent = statusMap[shown] || shown; stEl.className = 'db-mt-status ' + (statusCls[shown] || 'db-mt-done'); }
 
   setText('rvTitle',    task.title);
   setText('rvAssignee', task.assignee || 'Atanmadı');
@@ -2855,8 +2973,18 @@ function openReviewModal(taskId) {
 
   var archBtn = document.getElementById('rvArchiveBtn');
   if (archBtn) {
-    archBtn.style.display = task.status === 'done' ? '' : 'none';
-    archBtn.onclick = function() { closeReviewModal(); archiveTask(task.id); };
+    /* PM: arşivle / isteği onayla; MEMBER: onay iste; aksi hâlde gizli */
+    var label = isPM()
+      ? (task.approvalRequested ? 'Onayla ve Arşivle' : 'Arşivle (PM)')
+      : 'Arşiv Onayı İste';
+    var show = task.status === 'done' && (isPM() || (canEdit() && !task.approvalRequested));
+    archBtn.style.display = show ? '' : 'none';
+    var lbl = archBtn.querySelector('.rv-archive-label');
+    if (lbl) lbl.textContent = label;
+    archBtn.onclick = function() {
+      closeReviewModal();
+      if (isPM()) archiveTask(task.id); else requestArchiveApproval(task.id);
+    };
   }
 
   document.getElementById('reviewModal').classList.add('open');

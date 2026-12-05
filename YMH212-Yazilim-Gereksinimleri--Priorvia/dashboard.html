@@ -341,8 +341,7 @@
       <div class="db-page-header">
         <div>
           <h1 class="db-page-title">Arşiv</h1>
-          <p class="db-page-sub">PM onaylı tamamlanan görevler — şimdilik yalnızca bu tarayıcıda saklanır</p>
-          <!-- [YEREL] Arşiv backend'de yok; Aşama 4'te sunucuya taşınacak (bkz. dashboard.js archiveTask). -->
+          <p class="db-page-sub">PM onayıyla arşive taşınan tamamlanmış görevler — ekipteki herkes görür; geri yükleme ve kalıcı silme PM'indir</p>
         </div>
       </div>
       <div class="db-archive-list" id="archiveList"></div>
@@ -919,9 +918,9 @@
             <div class="stt-danger-row">
               <div>
                 <div class="stt-danger-title">Arşivi Temizle</div>
-                <div class="stt-danger-desc">Arşivdeki tüm görevler kalıcı olarak silinir.</div>
+                <div class="stt-danger-desc">Ekibin arşivindeki tüm görevler sunucudan kalıcı olarak silinir (yalnızca PM).</div>
               </div>
-              <button class="stt-danger-btn" onclick="sttClearArchive()">
+              <button class="stt-danger-btn requires-pm" onclick="sttClearArchive()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg>
                 Temizle
               </button>
@@ -929,7 +928,7 @@
             <div class="stt-danger-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0">
               <div>
                 <div class="stt-danger-title">Hesabı Sıfırla</div>
-                <div class="stt-danger-desc">Bu tarayıcıdaki yerel veriler (arşiv) silinir. Sunucudaki görev, proje ve ekip verileri etkilenmez.</div>
+                <div class="stt-danger-desc">Bu tarayıcıdaki eski yerel kayıtlar silinir. Sunucudaki görev, proje, ekip ve arşiv verileri etkilenmez.</div>
               </div>
               <button class="stt-danger-btn stt-danger-btn--hard" onclick="sttResetAll()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.93"/></svg>
@@ -1251,7 +1250,7 @@
         </button>
         <button class="btn-primary" id="rvArchiveBtn" style="background:var(--green-600)">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/></svg>
-          Arşivle (PM)
+          <span class="rv-archive-label">Arşivle (PM)</span>
         </button>
       </div>
 
