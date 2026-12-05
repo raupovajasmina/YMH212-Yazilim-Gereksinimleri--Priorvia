@@ -3,12 +3,17 @@ import {
   Get,
   Post,
   Delete,
+  Patch,
   Body,
   Param,
   UseGuards,
 } from '@nestjs/common';
 import { TeamsService } from './teams.service';
-import { CreateTeamDto, InviteMemberDto } from './dto/team.dto';
+import {
+  CreateTeamDto,
+  InviteMemberDto,
+  UpdateMemberRoleDto,
+} from './dto/team.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth-user';
@@ -35,6 +40,21 @@ export class TeamsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.teamsService.inviteMember(teamId, dto.email, user.id);
+  }
+
+  @Patch(':id/members/:userId')
+  updateMemberRole(
+    @Param('id') teamId: string,
+    @Param('userId') userId: string,
+    @Body() dto: UpdateMemberRoleDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.teamsService.updateMemberRole(
+      teamId,
+      userId,
+      dto.role,
+      user.id,
+    );
   }
 
   @Delete(':teamId/members/:userId')
