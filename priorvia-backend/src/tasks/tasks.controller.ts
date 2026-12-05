@@ -7,11 +7,12 @@ import {
   Body,
   Param,
   UseGuards,
-  Request,
 } from '@nestjs/common';
 import { TasksService } from './tasks.service';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/auth-user';
 
 @UseGuards(JwtAuthGuard)
 @Controller('tasks')
@@ -19,8 +20,8 @@ export class TasksController {
   constructor(private tasksService: TasksService) {}
 
   @Post()
-  create(@Body() dto: CreateTaskDto, @Request() req) {
-    return this.tasksService.create(dto, req.user.id);
+  create(@Body() dto: CreateTaskDto, @CurrentUser() user: AuthUser) {
+    return this.tasksService.create(dto, user.id);
   }
 
   @Get('project/:projectId')
@@ -29,12 +30,16 @@ export class TasksController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateTaskDto, @Request() req) {
-    return this.tasksService.update(id, dto, req.user.id);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateTaskDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.tasksService.update(id, dto, user.id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string, @Request() req) {
-    return this.tasksService.remove(id, req.user.id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.tasksService.remove(id, user.id);
   }
 }
