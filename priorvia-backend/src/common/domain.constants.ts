@@ -30,3 +30,9 @@ export const TeamRole = {
 } as const;
 export type TeamRole = (typeof TeamRole)[keyof typeof TeamRole];
 export const TEAM_ROLES: TeamRole[] = Object.values(TeamRole);
+
+/** Görev oluşturup değiştirebilen roller (VIEWER yalnızca okuyabilir). */
+export const TASK_EDITOR_ROLES: readonly TeamRole[] = [
+  TeamRole.PM,
+  TeamRole.MEMBER,
+];
