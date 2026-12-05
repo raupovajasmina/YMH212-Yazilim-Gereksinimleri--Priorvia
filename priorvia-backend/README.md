@@ -155,4 +155,7 @@ socket.emit('join:project', projectId);
 socket.on('joined', ({ projectId }) => {}); // odaya katıldı
 socket.on('join:error', ({ projectId, message }) => {}); // projenin ekibine üye değil
 socket.on('task:created', (task) => {}); // ayrıca task:updated, task:deleted
+socket.on('membership:changed', ({ teamId, role }) => {}); // rol değişti: ekibin odalarından çıkarıldınız, yeniden katılın
+socket.on('membership:removed', ({ teamId }) => {}); // ekipten çıkarıldınız
+socket.on('auth:expired', () => {}); // token süresi doldu; sunucu bağlantıyı kapatır
 ```
