@@ -1,10 +1,14 @@
 /* ===========================
    Priorvia — homePage.js
-   localStorage tabanlı (backend gerektirmez)
+   Giriş ve kayıt backend'e (POST /api/auth/login, /api/auth/register) gider;
+   ortak API katmanı api.js'te.
 =========================== */
 
-// Zaten giris yapilmissa dashboard'a git
-if (localStorage.getItem('token')) {
+// Eski sürümün düz metin şifre tuttuğu yerel kullanıcı veritabanını temizle
+localStorage.removeItem('priorvia_users');
+
+// Zaten giris yapilmissa dashboard'a git (token gecersizse dashboard 401 alip geri dondurur)
+if (getToken()) {
   window.location.href = 'dashboard.html';
 }
 
@@ -106,18 +110,36 @@ function setError(inputId, errId, msg) {
   return !!msg;
 }
 
-// ---- Kullanıcı veritabanı (localStorage) ----
-function getUsers() {
-  return JSON.parse(localStorage.getItem('priorvia_users') || '[]');
-}
-function saveUsers(users) {
-  localStorage.setItem('priorvia_users', JSON.stringify(users));
-}
-function findUser(email) {
-  return getUsers().find(u => u.email.toLowerCase() === email.toLowerCase());
+// ---- Oturum açıldıktan sonra ----
+function onAuthSuccess(result, modalId, greeting) {
+  saveSession(result.token, result.user);
+  // Profil ayarları henüz backend'de yok; yerel profil yalnızca ad/e-posta ile başlatılır
+  var existing = null;
+  try { existing = JSON.parse(localStorage.getItem('priorvia_myprofile') || 'null'); } catch (e) {}
+  var sameUser = existing && existing.email === result.user.email;
+  localStorage.setItem('priorvia_myprofile', JSON.stringify({
+    id: result.user.id,
+    name: result.user.name,
+    email: result.user.email,
+    phone: sameUser ? existing.phone || '' : '',
+    github: sameUser ? existing.github || '' : ''
+  }));
+  closeModal(modalId);
+  showToast(greeting + ' ' + result.user.name.split(' ')[0]);
+  setTimeout(() => { window.location.href = 'dashboard.html'; }, 800);
 }
 
-// ---- Sign In (localStorage tabanlı) ----
+function setBusy(btn, busy, busyText) {
+  if (busy) {
+    btn.dataset.idleText = btn.textContent;
+    btn.textContent = busyText;
+  } else if (btn.dataset.idleText) {
+    btn.textContent = btn.dataset.idleText;
+  }
+  btn.disabled = busy;
+}
+
+// ---- Sign In ----
 document.getElementById('signin-form').addEventListener('submit', (e) => {
   e.preventDefault();
   let hasError = false;
@@ -127,46 +149,27 @@ document.getElementById('signin-form').addEventListener('submit', (e) => {
   hasError = setError('signin-email', 'signin-email-err',
     !email ? 'E-posta adresi gerekli.' : !validateEmail(email) ? 'Gecerli bir e-posta girin.' : '') || hasError;
   hasError = setError('signin-password', 'signin-pw-err',
-    !pw ? 'Sifre gerekli.' : pw.length < 6 ? 'Sifre en az 6 karakter olmali.' : '') || hasError;
+    !pw ? 'Sifre gerekli.' : '') || hasError;
+  if (hasError) return;
 
-  if (!hasError) {
-    const btn = e.target.querySelector('button[type="submit"]');
-    btn.textContent = 'Giris yapiliyor...';
-    btn.disabled = true;
+  const btn = e.target.querySelector('button[type="submit"]');
+  setBusy(btn, true, 'Giris yapiliyor...');
 
-    const user = findUser(email);
-
-    if (!user) {
-      setError('signin-email', 'signin-email-err', 'Bu e-posta ile kayitli hesap bulunamadi.');
-      btn.textContent = 'Giris Yap';
-      btn.disabled = false;
-      return;
-    }
-
-    if (user.password !== pw) {
-      setError('signin-password', 'signin-pw-err', 'Sifre hatali.');
-      btn.textContent = 'Giris Yap';
-      btn.disabled = false;
-      return;
-    }
-
-    const fakeToken = btoa(email + ':' + Date.now());
-    localStorage.setItem('token', fakeToken);
-    localStorage.setItem('priorvia_user', user.name);
-    localStorage.setItem('priorvia_myprofile', JSON.stringify({
-      name: user.name,
-      email: user.email,
-      phone: user.phone || '',
-      github: user.github || ''
-    }));
-
-    closeModal('signin-modal');
-    showToast('Giris basarili! Hos geldiniz ' + user.name.split(' ')[0]);
-    setTimeout(() => { window.location.href = 'dashboard.html'; }, 800);
-  }
+  apiRequest('POST', '/auth/login', { email, password: pw }, { auth: false })
+    .then((result) => onAuthSuccess(result, 'signin-modal', 'Giris basarili! Hos geldiniz'))
+    .catch((err) => {
+      setBusy(btn, false);
+      if (err.status === 401) {
+        setError('signin-password', 'signin-pw-err', 'E-posta veya sifre hatali.');
+      } else if (err.status === 400) {
+        setError('signin-email', 'signin-email-err', err.message);
+      } else {
+        showToast(err.message);
+      }
+    });
 });
 
-// ---- Sign Up (localStorage tabanlı) ----
+// ---- Sign Up ----
 document.getElementById('signup-form').addEventListener('submit', (e) => {
   e.preventDefault();
   let hasError = false;
@@ -185,38 +188,23 @@ document.getElementById('signup-form').addEventListener('submit', (e) => {
   const termsErr = document.getElementById('terms-err');
   if (!terms) { termsErr.textContent = 'Kullanim sartlarini kabul etmelisiniz.'; hasError = true; }
   else { termsErr.textContent = ''; }
+  if (hasError) return;
 
-  if (!hasError) {
-    // E-posta daha önce kayıtlı mı?
-    if (findUser(email)) {
-      setError('signup-email', 'signup-email-err', 'Bu e-posta adresi zaten kayitli.');
-      return;
-    }
+  const btn = e.target.querySelector('button[type="submit"]');
+  setBusy(btn, true, 'Olusturuluyor...');
 
-    const btn = e.target.querySelector('button[type="submit"]');
-    btn.textContent = 'Olusturuluyor...';
-    btn.disabled = true;
-
-    // Kullanıcıyı kaydet
-    const users = getUsers();
-    const newUser = { name, email, password: pw, phone: '', github: '', createdAt: new Date().toISOString() };
-    users.push(newUser);
-    saveUsers(users);
-
-    const fakeToken = btoa(email + ':' + Date.now());
-    localStorage.setItem('token', fakeToken);
-    localStorage.setItem('priorvia_user', name);
-    localStorage.setItem('priorvia_myprofile', JSON.stringify({
-      name,
-      email,
-      phone: '',
-      github: ''
-    }));
-
-    closeModal('signup-modal');
-    showToast('Hesabiniz olusturuldu! Hos geldiniz ' + name.split(' ')[0]);
-    setTimeout(() => { window.location.href = 'dashboard.html'; }, 800);
-  }
+  apiRequest('POST', '/auth/register', { name, email, password: pw }, { auth: false })
+    .then((result) => onAuthSuccess(result, 'signup-modal', 'Hesabiniz olusturuldu! Hos geldiniz'))
+    .catch((err) => {
+      setBusy(btn, false);
+      if (err.status === 409) {
+        setError('signup-email', 'signup-email-err', err.message);
+      } else if (err.status === 400) {
+        setError('signup-password', 'signup-pw-err', err.message);
+      } else {
+        showToast(err.message);
+      }
+    });
 });
 
 // ---- Input hata temizleme ----
