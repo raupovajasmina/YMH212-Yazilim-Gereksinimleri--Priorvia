@@ -9,63 +9,23 @@
    + Backend Auth Entegrasyonu
    ================================================ */
 
-/* ── BACKEND KONTROL ──────────────────────────── */
-/* ── HYBRID API KATMANI ───────────────────────────────────────────────────
-   Backend varsa fetch() kullanır, yoksa localStorage fallback'e geçer.
-   API_BASE = backend URL. Değiştirmen gerekmez.
-   ─────────────────────────────────────────────────────────────────────── */
-var API_BASE = 'http://localhost:4000/api';
-var _backendAvailable = null; // null=bilinmiyor, true/false=test edildi
-
-function checkBackend() {
-  if (_backendAvailable !== null) return Promise.resolve(_backendAvailable);
-  return fetch(API_BASE + '/health', { method: 'GET', signal: AbortSignal.timeout(1500) })
-    .then(function() { _backendAvailable = true;  return true;  })
-    .catch(function() { _backendAvailable = false; return false; });
-}
-
-/* Genel API helper — token'ı otomatik ekler */
-function apiRequest(method, path, body) {
-  var opts = {
-    method: method,
-    headers: { 'Content-Type': 'application/json' }
-  };
-  var tok = localStorage.getItem('token');
-  if (tok) opts.headers['Authorization'] = 'Bearer ' + tok;
-  if (body) opts.body = JSON.stringify(body);
-  return fetch(API_BASE + path, opts).then(function(r) {
-    if (!r.ok) throw new Error('API ' + r.status);
-    return r.json();
-  });
-}
-
-/* Proje üyelerini getir — hybrid */
-function fetchProjectMembers(projectId) {
-  return checkBackend().then(function(ok) {
-    if (ok && projectId) {
-      return apiRequest('GET', '/projects/' + projectId + '/members')
-        .then(function(data) { return data.members || data; })
-        .catch(function() { return teamMembers; }); // hata → localStorage
-    }
-    /* Backend yok veya proje seçilmedi → localStorage'dan ekip */
-    return Promise.resolve(teamMembers);
-  });
-}
-
-/* Tüm ekip üyelerini getir — hybrid */
-function fetchTeamMembers() {
-  return checkBackend().then(function(ok) {
-    if (ok) {
-      return apiRequest('GET', '/team/members')
-        .then(function(data) { return data.members || data; })
-        .catch(function() { return teamMembers; });
-    }
-    return Promise.resolve(teamMembers);
-  });
-}
-var token = localStorage.getItem('token');
-if (!token) {
+/* ── API / OTURUM ─────────────────────────────── */
+/* API_BASE, apiRequest, oturum yardımcıları ve değer eşlemeleri api.js'te
+   (homePage ile ortak). dashboard.html'de bu dosyadan önce yüklenir. */
+if (!getToken()) {
   window.location.href = 'homePage.html';
+}
+
+/* Proje üyelerini backend'den getirir; UI biçimine (role: pm/member/viewer) çevirir. */
+function fetchProjectMembers(projectId) {
+  if (!projectId) return Promise.resolve(teamMembers);
+  return apiRequest('GET', '/projects/' + projectId + '/members')
+    .then(function(members) {
+      return members.map(function(m) {
+        return { id: m.id, name: m.name, email: m.email, role: ROLE_FROM_API[m.role] || 'member' };
+      });
+    })
+    .catch(function() { return teamMembers; });
 }
 
 /* ── LOGOUT ───────────────────────────────────── */
@@ -74,7 +34,7 @@ document.addEventListener('DOMContentLoaded', function() {
   logoutBtns.forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
-      localStorage.removeItem('token');
+      clearSession();
       window.location.href = 'homePage.html';
     });
   });
